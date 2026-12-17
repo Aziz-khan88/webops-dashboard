@@ -54,6 +54,13 @@ export async function GET() {
         alertWebhookUrl: user.role === "admin" ? workspaceSec.alertWebhookUrl : "",
         alertChannelType: workspaceSec.alertChannelType,
         webhookConfigured: Boolean(workspaceSec.alertWebhookUrl),
+        trustpilotApiConfigured: Boolean(workspaceSec.trustpilotApiKey),
+        trustpilotApiKeyHint:
+          user.role === "admin" && workspaceSec.trustpilotApiKey
+            ? `${workspaceSec.trustpilotApiKey.slice(0, 4)}••••${workspaceSec.trustpilotApiKey.slice(-4)}`
+            : "",
+        trustpilotWebhookSecret:
+          user.role === "admin" ? workspaceSec.trustpilotWebhookSecret : "",
       },
       envStatus: {
         githubConfigured: Boolean(process.env.GITHUB_TOKEN),
@@ -62,6 +69,7 @@ export async function GET() {
         geminiConfigured: Boolean(process.env.GEMINI_API_KEY),
         pagespeedConfigured: Boolean(process.env.PAGESPEED_API_KEY),
         alertWebhookConfigured: Boolean(workspaceSec.alertWebhookUrl),
+        trustpilotApiConfigured: Boolean(workspaceSec.trustpilotApiKey),
       },
     });
   } catch (err) {
@@ -95,6 +103,8 @@ export async function POST(req: Request) {
       regenerateInviteCode?: boolean;
       alertWebhookUrl?: string;
       alertChannelType?: AlertChannelType;
+      trustpilotApiKey?: string;
+      trustpilotWebhookSecret?: string;
       newUser?: {
         name: string;
         email: string;
@@ -193,6 +203,12 @@ export async function POST(req: Request) {
               ? { alertWebhookUrl: body.alertWebhookUrl }
               : {}),
             ...(body.alertChannelType ? { alertChannelType: body.alertChannelType } : {}),
+            ...(typeof body.trustpilotApiKey === "string"
+              ? { trustpilotApiKey: body.trustpilotApiKey }
+              : {}),
+            ...(typeof body.trustpilotWebhookSecret === "string"
+              ? { trustpilotWebhookSecret: body.trustpilotWebhookSecret }
+              : {}),
           });
 
       await logActivity({

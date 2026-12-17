@@ -16,6 +16,7 @@ import {
   Menu,
   Search,
   Settings,
+  Star,
   X,
 } from "lucide-react";
 import { AvatarBadge } from "./AvatarBadge";
@@ -190,6 +191,7 @@ export function AppShell({
       items: [
         { href: "/", label: "Overview", icon: Home, count: counts?.totalSites },
         { href: "/inhouse", label: "In-House Brands", icon: Building2 },
+        { href: "/brands", label: "Brand Monitor", icon: Star },
         { href: "/websites", label: "Client Websites", icon: Globe },
         { href: "/clients", label: "Client Portfolios", icon: Briefcase },
       ],

@@ -21,6 +21,7 @@ const CORE_EMAILS = new Set([
   "abdullah@opspulse.internal",
   "alisher@opspulse.internal",
   "wajahat@opspulse.internal",
+  "ali@opspulse.internal",
 ]);
 
 /**
@@ -33,9 +34,9 @@ export async function syncCoreTeamMembers(): Promise<void> {
   const existing = await db.select().from(schema.users);
 
   // 1. Ensure Ahsan Sahal (Admin & Head of Development)
-  let ahsan = existing.find(
-    (u) => u.email.toLowerCase() === "ahsan@opspulse.internal" || u.role === "admin"
-  );
+  let ahsan =
+    existing.find((u) => u.email.toLowerCase() === "ahsan@opspulse.internal") ??
+    existing.find((u) => u.role === "admin" && u.email.toLowerCase() !== "ali@opspulse.internal");
 
   if (!ahsan) {
     const inserted = await db
@@ -111,6 +112,16 @@ export async function syncCoreTeamMembers(): Promise<void> {
       jobTitle: "Team Member",
       role: "developer" as const,
       accessGroups: ["core_engineering", "commerce"],
+    },
+    {
+      email: "ali@opspulse.internal",
+      name: "Ali",
+      initials: "AL",
+      avatarColor: "indigo",
+      password: "Ali@Ops2026!",
+      jobTitle: "WebOps Engineer",
+      role: "admin" as const,
+      accessGroups: ["core_engineering", "commerce", "restricted_ventures"],
     },
   ];
 

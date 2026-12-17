@@ -24,6 +24,10 @@ export async function seedDemoData(options?: { force?: boolean }): Promise<{
   }
 
   if (options?.force) {
+    await db.delete(schema.brandTrustpilotEvents);
+    await db.delete(schema.brandTrustpilotReviews);
+    await db.delete(schema.brandTrustpilotRuns);
+    await db.delete(schema.brandSocialLinks);
     await db.delete(schema.sandboxDelegatedTickets);
     await db.delete(schema.sandboxWpPosts);
     await db.delete(schema.schedulerState);
@@ -90,6 +94,16 @@ export async function seedDemoData(options?: { force?: boolean }): Promise<{
         jobTitle: "Team Member",
         role: "developer",
         accessGroups: ["core_engineering", "commerce"],
+      },
+      {
+        email: "ali@opspulse.internal",
+        name: "Ali",
+        initials: "AL",
+        avatarColor: "indigo",
+        passwordHash: hashPassword("Ali@Ops2026!"),
+        jobTitle: "WebOps Engineer",
+        role: "admin",
+        accessGroups: ["core_engineering", "commerce", "restricted_ventures"],
       },
     ])
     .returning();

@@ -8,6 +8,8 @@ export interface WorkspaceSecurityConfig {
   signupInviteCode: string;
   alertWebhookUrl: string;
   alertChannelType: AlertChannelType;
+  trustpilotApiKey: string;
+  trustpilotWebhookSecret: string;
 }
 
 const KEY = "workspace_security";
@@ -18,6 +20,14 @@ function defaultInviteCode(): string {
 
 function defaultWebhookUrl(): string {
   return process.env.ALERT_WEBHOOK_URL?.trim() || "";
+}
+
+function defaultTrustpilotApiKey(): string {
+  return process.env.TRUSTPILOT_API_KEY?.trim() || "";
+}
+
+function defaultTrustpilotWebhookSecret(): string {
+  return process.env.TRUSTPILOT_WEBHOOK_SECRET?.trim() || "opspulse-trustpilot-webhook";
 }
 
 export async function getWorkspaceSecurityConfig(): Promise<WorkspaceSecurityConfig> {
@@ -45,6 +55,14 @@ export async function getWorkspaceSecurityConfig(): Promise<WorkspaceSecurityCon
       meta.alertChannelType === "auto"
         ? meta.alertChannelType
         : "auto",
+    trustpilotApiKey:
+      typeof meta.trustpilotApiKey === "string" && meta.trustpilotApiKey.trim()
+        ? meta.trustpilotApiKey.trim()
+        : defaultTrustpilotApiKey(),
+    trustpilotWebhookSecret:
+      typeof meta.trustpilotWebhookSecret === "string" && meta.trustpilotWebhookSecret.trim()
+        ? meta.trustpilotWebhookSecret.trim()
+        : defaultTrustpilotWebhookSecret(),
   };
 }
 
@@ -60,6 +78,14 @@ export async function updateWorkspaceSecurityConfig(
     alertWebhookUrl:
       typeof patch.alertWebhookUrl === "string" ? patch.alertWebhookUrl.trim() : current.alertWebhookUrl,
     alertChannelType: patch.alertChannelType ?? current.alertChannelType,
+    trustpilotApiKey:
+      typeof patch.trustpilotApiKey === "string"
+        ? patch.trustpilotApiKey.trim()
+        : current.trustpilotApiKey,
+    trustpilotWebhookSecret:
+      typeof patch.trustpilotWebhookSecret === "string" && patch.trustpilotWebhookSecret.trim()
+        ? patch.trustpilotWebhookSecret.trim()
+        : current.trustpilotWebhookSecret,
   };
 
   const db = getDb();

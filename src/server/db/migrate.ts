@@ -351,6 +351,92 @@ ALTER TABLE websites ADD COLUMN IF NOT EXISTS last_work_summary TEXT NOT NULL DE
 ALTER TABLE users ADD COLUMN IF NOT EXISTS job_title TEXT NOT NULL DEFAULT 'Team Member';
 CREATE INDEX IF NOT EXISTS uptime_checks_site_checked_idx ON uptime_checks(website_id, checked_at DESC);
 CREATE INDEX IF NOT EXISTS performance_runs_site_checked_idx ON performance_runs(website_id, checked_at DESC);
+
+ALTER TABLE clients ADD COLUMN IF NOT EXISTS trustpilot_domain TEXT NOT NULL DEFAULT '';
+ALTER TABLE clients ADD COLUMN IF NOT EXISTS trustpilot_url TEXT NOT NULL DEFAULT '';
+ALTER TABLE clients ADD COLUMN IF NOT EXISTS trustpilot_business_unit_id TEXT NOT NULL DEFAULT '';
+ALTER TABLE clients ADD COLUMN IF NOT EXISTS trustpilot_enabled BOOLEAN NOT NULL DEFAULT TRUE;
+ALTER TABLE clients ADD COLUMN IF NOT EXISTS social_scrape_enabled BOOLEAN NOT NULL DEFAULT TRUE;
+ALTER TABLE clients ADD COLUMN IF NOT EXISTS last_social_scraped_at TIMESTAMPTZ;
+ALTER TABLE clients ADD COLUMN IF NOT EXISTS last_trustpilot_checked_at TIMESTAMPTZ;
+
+CREATE TABLE IF NOT EXISTS brand_social_links (
+  id SERIAL PRIMARY KEY,
+  client_id INTEGER NOT NULL REFERENCES clients(id) ON DELETE CASCADE,
+  website_id INTEGER REFERENCES websites(id) ON DELETE SET NULL,
+  platform TEXT NOT NULL DEFAULT 'other',
+  url TEXT NOT NULL,
+  handle TEXT NOT NULL DEFAULT '',
+  source TEXT NOT NULL DEFAULT 'scraped',
+  link_status TEXT NOT NULL DEFAULT 'unknown',
+  activity_status TEXT NOT NULL DEFAULT 'unknown',
+  http_status INTEGER,
+  final_url TEXT NOT NULL DEFAULT '',
+  profile_title TEXT NOT NULL DEFAULT '',
+  activity_summary TEXT NOT NULL DEFAULT '',
+  follower_hint TEXT NOT NULL DEFAULT '',
+  last_activity_at TIMESTAMPTZ,
+  last_checked_at TIMESTAMPTZ,
+  first_seen_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE UNIQUE INDEX IF NOT EXISTS brand_social_links_client_url_idx ON brand_social_links(client_id, url);
+
+CREATE TABLE IF NOT EXISTS brand_trustpilot_runs (
+  id SERIAL PRIMARY KEY,
+  client_id INTEGER NOT NULL REFERENCES clients(id) ON DELETE CASCADE,
+  checked_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  trustpilot_url TEXT NOT NULL DEFAULT '',
+  scrape_status TEXT NOT NULL DEFAULT 'ok',
+  trust_score TEXT NOT NULL DEFAULT '',
+  total_reviews INTEGER,
+  stars_distribution JSONB NOT NULL DEFAULT '{}'::jsonb,
+  scraped_review_count INTEGER NOT NULL DEFAULT 0,
+  pages_scraped INTEGER NOT NULL DEFAULT 0,
+  is_baseline BOOLEAN NOT NULL DEFAULT FALSE,
+  added_count INTEGER NOT NULL DEFAULT 0,
+  removed_count INTEGER NOT NULL DEFAULT 0,
+  added_review_ids JSONB NOT NULL DEFAULT '[]'::jsonb,
+  removed_review_ids JSONB NOT NULL DEFAULT '[]'::jsonb,
+  error_message TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS brand_trustpilot_runs_client_checked_idx ON brand_trustpilot_runs(client_id, checked_at DESC);
+
+CREATE TABLE IF NOT EXISTS brand_trustpilot_reviews (
+  id SERIAL PRIMARY KEY,
+  client_id INTEGER NOT NULL REFERENCES clients(id) ON DELETE CASCADE,
+  external_review_id TEXT NOT NULL,
+  author_name TEXT NOT NULL DEFAULT '',
+  rating INTEGER NOT NULL DEFAULT 5,
+  title TEXT NOT NULL DEFAULT '',
+  body TEXT NOT NULL DEFAULT '',
+  published_at TIMESTAMPTZ,
+  review_url TEXT NOT NULL DEFAULT '',
+  reply_text TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'active',
+  first_seen_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  last_seen_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  removed_at TIMESTAMPTZ,
+  first_seen_run_id INTEGER REFERENCES brand_trustpilot_runs(id) ON DELETE SET NULL,
+  removed_in_run_id INTEGER REFERENCES brand_trustpilot_runs(id) ON DELETE SET NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS brand_trustpilot_reviews_client_ext_idx ON brand_trustpilot_reviews(client_id, external_review_id);
+
+CREATE TABLE IF NOT EXISTS brand_trustpilot_events (
+  id SERIAL PRIMARY KEY,
+  client_id INTEGER NOT NULL REFERENCES clients(id) ON DELETE CASCADE,
+  run_id INTEGER NOT NULL REFERENCES brand_trustpilot_runs(id) ON DELETE CASCADE,
+  review_id INTEGER REFERENCES brand_trustpilot_reviews(id) ON DELETE SET NULL,
+  external_review_id TEXT NOT NULL,
+  event_type TEXT NOT NULL,
+  author_name TEXT NOT NULL DEFAULT '',
+  rating INTEGER NOT NULL DEFAULT 5,
+  title TEXT NOT NULL DEFAULT '',
+  body_snippet TEXT NOT NULL DEFAULT '',
+  published_at TIMESTAMPTZ,
+  detected_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS brand_trustpilot_events_client_detected_idx ON brand_trustpilot_events(client_id, detected_at DESC);
 `;
 
 export async function runMigrations(): Promise<void> {

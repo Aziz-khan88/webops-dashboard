@@ -53,6 +53,9 @@ interface SettingsPayload {
     alertWebhookUrl: string;
     alertChannelType: "auto" | "slack" | "discord" | "generic";
     webhookConfigured: boolean;
+    trustpilotApiConfigured?: boolean;
+    trustpilotApiKeyHint?: string;
+    trustpilotWebhookSecret?: string;
   };
   recentJobs: Array<{
     id: number;
@@ -83,6 +86,8 @@ export default function SettingsPage() {
   const [resetPasswordInput, setResetPasswordInput] = useState("");
   const [webhookUrlInput, setWebhookUrlInput] = useState("");
   const [webhookTypeInput, setWebhookTypeInput] = useState<"auto" | "slack" | "discord" | "generic">("auto");
+  const [tpApiKeyInput, setTpApiKeyInput] = useState("");
+  const [tpWebhookSecretInput, setTpWebhookSecretInput] = useState("");
   const [msg, setMsg] = useState("");
   const [err, setErr] = useState("");
 
@@ -94,6 +99,7 @@ export default function SettingsPage() {
       if (next.workspaceSecurity) {
         setWebhookUrlInput(next.workspaceSecurity.alertWebhookUrl || "");
         setWebhookTypeInput(next.workspaceSecurity.alertChannelType || "auto");
+        setTpWebhookSecretInput(next.workspaceSecurity.trustpilotWebhookSecret || "");
       }
     }
   }
@@ -108,6 +114,7 @@ export default function SettingsPage() {
           if (d.workspaceSecurity) {
             setWebhookUrlInput(d.workspaceSecurity.alertWebhookUrl || "");
             setWebhookTypeInput(d.workspaceSecurity.alertChannelType || "auto");
+            setTpWebhookSecretInput(d.workspaceSecurity.trustpilotWebhookSecret || "");
           }
         }
       })
@@ -270,6 +277,31 @@ export default function SettingsPage() {
       return;
     }
     setMsg("Saved external alert webhook configuration.");
+    await load();
+  }
+
+  async function handleSaveTrustpilotConfig(e: React.FormEvent) {
+    e.preventDefault();
+    setMsg("");
+    setErr("");
+    const res = await fetch("/api/settings", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        action: "update_workspace_security",
+        ...(tpApiKeyInput.trim() ? { trustpilotApiKey: tpApiKeyInput.trim() } : {}),
+        ...(tpWebhookSecretInput.trim()
+          ? { trustpilotWebhookSecret: tpWebhookSecretInput.trim() }
+          : {}),
+      }),
+    });
+    const d = await res.json();
+    if (!res.ok) {
+      setErr(d.error || "Failed saving Trustpilot API settings");
+      return;
+    }
+    setTpApiKeyInput("");
+    setMsg("Saved Trustpilot Business API & daily webhook settings.");
     await load();
   }
 
@@ -615,6 +647,63 @@ export default function SettingsPage() {
                 ) : (
                   <div className="text-[12px] text-slate-400">
                     Managed by Head of Development (Ahsan Sahal).
+                  </div>
+                )}
+              </div>
+
+              {/* Official Trustpilot Business API & Daily Snapshot Webhook */}
+              <div className="mt-4 rounded-2xl border border-[#2a2a33] bg-[#0e1017] p-4">
+                <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h3 className="text-[14px] font-semibold text-white">
+                      Trustpilot Daily Review Sync (Official Business API &amp; Webhook)
+                    </h3>
+                    <p className="text-[11px] text-slate-400">
+                      Add your official Trustpilot Business API Key to run automated daily New Added &amp; Old Removed diffs with zero HTTP 403 blocks, or push snapshots to{" "}
+                      <code className="text-indigo-300">POST /api/webhooks/trustpilot-snapshot</code>.
+                    </p>
+                  </div>
+                  <StatusBadge
+                    label={
+                      data.workspaceSecurity?.trustpilotApiConfigured
+                        ? `API Connected (${data.workspaceSecurity.trustpilotApiKeyHint || "active"})`
+                        : "API Key Not Set"
+                    }
+                    tone={data.workspaceSecurity?.trustpilotApiConfigured ? "emerald" : "amber"}
+                  />
+                </div>
+                {data.user.role === "admin" ? (
+                  <form
+                    onSubmit={handleSaveTrustpilotConfig}
+                    className="grid grid-cols-1 gap-2.5 md:grid-cols-[1fr_1fr_auto]"
+                  >
+                    <input
+                      type="password"
+                      value={tpApiKeyInput}
+                      onChange={(e) => setTpApiKeyInput(e.target.value)}
+                      placeholder={
+                        data.workspaceSecurity?.trustpilotApiConfigured
+                          ? "Enter new Trustpilot API Key to replace..."
+                          : "Trustpilot Business API Key (from developers.trustpilot.com)"
+                      }
+                      className="h-9 rounded-xl border border-[#2a2a33] bg-[#161822] px-3 font-mono text-[12px] text-slate-100 outline-none focus:border-indigo-500/60"
+                    />
+                    <input
+                      value={tpWebhookSecretInput}
+                      onChange={(e) => setTpWebhookSecretInput(e.target.value)}
+                      placeholder="x-trustpilot-webhook-secret"
+                      className="h-9 rounded-xl border border-[#2a2a33] bg-[#161822] px-3 font-mono text-[12px] text-slate-100 outline-none focus:border-indigo-500/60"
+                    />
+                    <button
+                      type="submit"
+                      className="btn-primary-violet h-9 rounded-xl px-4 text-[12px] font-semibold"
+                    >
+                      Save Trustpilot Config
+                    </button>
+                  </form>
+                ) : (
+                  <div className="text-[12px] text-slate-400">
+                    Managed by workspace administrators.
                   </div>
                 )}
               </div>

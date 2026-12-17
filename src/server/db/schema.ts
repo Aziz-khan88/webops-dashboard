@@ -15,6 +15,24 @@ export type OwnershipType = "company_managed" | "client_owned" | "shared";
 export type HealthStatus = "healthy" | "degraded" | "down" | "unknown";
 export type LifecycleStatus = "active" | "client_left" | "paused" | "archived";
 export type AutoRenewStatus = "enabled" | "disabled" | "unknown";
+export type SocialPlatform =
+  | "facebook"
+  | "instagram"
+  | "linkedin"
+  | "twitter_x"
+  | "youtube"
+  | "tiktok"
+  | "pinterest"
+  | "threads"
+  | "trustpilot"
+  | "other";
+export type SocialLinkStatus = "active" | "restricted" | "broken" | "unknown";
+export type SocialActivityStatus =
+  | "active_recent"
+  | "stale"
+  | "live_unverified"
+  | "broken"
+  | "unknown";
 
 export interface FieldProvenanceEntry {
   source: string;
@@ -75,6 +93,13 @@ export const clients = pgTable(
     }),
     accessGroup: text("access_group").notNull().default("core_engineering"),
     isRestricted: boolean("is_restricted").notNull().default(false),
+    trustpilotDomain: text("trustpilot_domain").notNull().default(""),
+    trustpilotUrl: text("trustpilot_url").notNull().default(""),
+    trustpilotBusinessUnitId: text("trustpilot_business_unit_id").notNull().default(""),
+    trustpilotEnabled: boolean("trustpilot_enabled").notNull().default(true),
+    socialScrapeEnabled: boolean("social_scrape_enabled").notNull().default(true),
+    lastSocialScrapedAt: timestamp("last_social_scraped_at", { withTimezone: true }),
+    lastTrustpilotCheckedAt: timestamp("last_trustpilot_checked_at", { withTimezone: true }),
     departmentMetadata: jsonb("department_metadata")
       .$type<{
         seo?: Record<string, unknown>;
@@ -351,6 +376,8 @@ export const notifications = pgTable(
         | "renewal_hosting"
         | "task_review"
         | "onboarding"
+        | "trustpilot_change"
+        | "social_health"
       >()
       .notNull(),
     severity: text("severity").$type<"info" | "warning" | "critical">().notNull().default("info"),
@@ -486,6 +513,8 @@ export const activityLogs = pgTable("activity_logs", {
       | "work_update"
       | "lifecycle_change"
       | "ai_task"
+      | "brand_social_scrape"
+      | "trustpilot_check"
     >()
     .notNull(),
   summary: text("summary").notNull(),
@@ -505,6 +534,8 @@ export const backgroundJobs = pgTable("background_jobs", {
       | "renewal_scan"
       | "wp_ai_task_execute"
       | "wp_ai_task_apply"
+      | "brand_social_scrape"
+      | "brand_trustpilot_check"
     >()
     .notNull(),
   payload: jsonb("payload").$type<Record<string, unknown>>().notNull().default({}),
@@ -566,3 +597,109 @@ export const sandboxDelegatedTickets = pgTable(
   },
   (t) => [uniqueIndex("sandbox_delegated_ticket_hash_idx").on(t.ticketHash)]
 );
+
+export const brandSocialLinks = pgTable(
+  "brand_social_links",
+  {
+    id: serial("id").primaryKey(),
+    clientId: integer("client_id")
+      .notNull()
+      .references(() => clients.id, { onDelete: "cascade" }),
+    websiteId: integer("website_id").references(() => websites.id, { onDelete: "set null" }),
+    platform: text("platform").$type<SocialPlatform>().notNull().default("other"),
+    url: text("url").notNull(),
+    handle: text("handle").notNull().default(""),
+    source: text("source").$type<"scraped" | "manual">().notNull().default("scraped"),
+    linkStatus: text("link_status").$type<SocialLinkStatus>().notNull().default("unknown"),
+    activityStatus: text("activity_status")
+      .$type<SocialActivityStatus>()
+      .notNull()
+      .default("unknown"),
+    httpStatus: integer("http_status"),
+    finalUrl: text("final_url").notNull().default(""),
+    profileTitle: text("profile_title").notNull().default(""),
+    activitySummary: text("activity_summary").notNull().default(""),
+    followerHint: text("follower_hint").notNull().default(""),
+    lastActivityAt: timestamp("last_activity_at", { withTimezone: true }),
+    lastCheckedAt: timestamp("last_checked_at", { withTimezone: true }),
+    firstSeenAt: timestamp("first_seen_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("brand_social_links_client_url_idx").on(t.clientId, t.url)]
+);
+
+export const brandTrustpilotRuns = pgTable("brand_trustpilot_runs", {
+  id: serial("id").primaryKey(),
+  clientId: integer("client_id")
+    .notNull()
+    .references(() => clients.id, { onDelete: "cascade" }),
+  checkedAt: timestamp("checked_at", { withTimezone: true }).notNull().defaultNow(),
+  trustpilotUrl: text("trustpilot_url").notNull().default(""),
+  scrapeStatus: text("scrape_status")
+    .$type<"ok" | "not_found" | "blocked" | "error">()
+    .notNull()
+    .default("ok"),
+  trustScore: text("trust_score").notNull().default(""),
+  totalReviews: integer("total_reviews"),
+  starsDistribution: jsonb("stars_distribution").$type<Record<string, number>>().notNull().default({}),
+  scrapedReviewCount: integer("scraped_review_count").notNull().default(0),
+  pagesScraped: integer("pages_scraped").notNull().default(0),
+  isBaseline: boolean("is_baseline").notNull().default(false),
+  addedCount: integer("added_count").notNull().default(0),
+  removedCount: integer("removed_count").notNull().default(0),
+  addedReviewIds: jsonb("added_review_ids").$type<string[]>().notNull().default([]),
+  removedReviewIds: jsonb("removed_review_ids").$type<string[]>().notNull().default([]),
+  errorMessage: text("error_message").notNull().default(""),
+});
+
+export const brandTrustpilotReviews = pgTable(
+  "brand_trustpilot_reviews",
+  {
+    id: serial("id").primaryKey(),
+    clientId: integer("client_id")
+      .notNull()
+      .references(() => clients.id, { onDelete: "cascade" }),
+    externalReviewId: text("external_review_id").notNull(),
+    authorName: text("author_name").notNull().default(""),
+    rating: integer("rating").notNull().default(5),
+    title: text("title").notNull().default(""),
+    body: text("body").notNull().default(""),
+    publishedAt: timestamp("published_at", { withTimezone: true }),
+    reviewUrl: text("review_url").notNull().default(""),
+    replyText: text("reply_text").notNull().default(""),
+    status: text("status").$type<"active" | "removed">().notNull().default("active"),
+    firstSeenAt: timestamp("first_seen_at", { withTimezone: true }).notNull().defaultNow(),
+    lastSeenAt: timestamp("last_seen_at", { withTimezone: true }).notNull().defaultNow(),
+    removedAt: timestamp("removed_at", { withTimezone: true }),
+    firstSeenRunId: integer("first_seen_run_id").references(() => brandTrustpilotRuns.id, {
+      onDelete: "set null",
+    }),
+    removedInRunId: integer("removed_in_run_id").references(() => brandTrustpilotRuns.id, {
+      onDelete: "set null",
+    }),
+  },
+  (t) => [
+    uniqueIndex("brand_trustpilot_reviews_client_ext_idx").on(t.clientId, t.externalReviewId),
+  ]
+);
+
+export const brandTrustpilotEvents = pgTable("brand_trustpilot_events", {
+  id: serial("id").primaryKey(),
+  clientId: integer("client_id")
+    .notNull()
+    .references(() => clients.id, { onDelete: "cascade" }),
+  runId: integer("run_id")
+    .notNull()
+    .references(() => brandTrustpilotRuns.id, { onDelete: "cascade" }),
+  reviewId: integer("review_id").references(() => brandTrustpilotReviews.id, {
+    onDelete: "set null",
+  }),
+  externalReviewId: text("external_review_id").notNull(),
+  eventType: text("event_type").$type<"added" | "removed" | "reappeared">().notNull(),
+  authorName: text("author_name").notNull().default(""),
+  rating: integer("rating").notNull().default(5),
+  title: text("title").notNull().default(""),
+  bodySnippet: text("body_snippet").notNull().default(""),
+  publishedAt: timestamp("published_at", { withTimezone: true }),
+  detectedAt: timestamp("detected_at", { withTimezone: true }).notNull().defaultNow(),
+});

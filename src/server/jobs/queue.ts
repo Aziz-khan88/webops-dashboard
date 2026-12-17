@@ -9,6 +9,8 @@ import {
 } from "@/server/monitoring/engine";
 import { syncEnvironmentDeployment } from "@/server/integrations/deployments";
 import { executeWpAiTask } from "@/server/integrations/wordpress";
+import { scrapeAndCheckBrandSocials } from "@/server/brands/socialScraper";
+import { runTrustpilotCheckForBrand } from "@/server/brands/trustpilot";
 import { redactSecrets } from "@/server/security/redaction";
 
 export type JobType = typeof schema.backgroundJobs.$inferInsert["jobType"];
@@ -91,6 +93,15 @@ async function executeJobRecord(job: typeof schema.backgroundJobs.$inferSelect):
       const taskId = Number(payload.taskId);
       const updated = await executeWpAiTask(taskId);
       return { taskId: updated.id, workflowStatus: updated.workflowStatus };
+    }
+    case "brand_social_scrape": {
+      const clientId = Number(payload.clientId);
+      return await scrapeAndCheckBrandSocials(clientId);
+    }
+    case "brand_trustpilot_check": {
+      const clientId = Number(payload.clientId);
+      const res = await runTrustpilotCheckForBrand(clientId);
+      return { ...res };
     }
     default:
       throw new Error(`Unsupported job type: ${job.jobType}`);
@@ -260,6 +271,93 @@ export async function runSchedulerTick(): Promise<{
     } else {
       await db.insert(schema.schedulerState).values({ key: "renewal_scan", lastRunAt: now });
     }
+  }
+
+  // Run daily Trustpilot review diff check (once every 24h)
+  const tpState = await db
+    .select()
+    .from(schema.schedulerState)
+    .where(eq(schema.schedulerState.key, "brand_daily_trustpilot"))
+    .limit(1);
+
+  const lastTpAt = tpState[0]?.lastRunAt?.getTime() ?? 0;
+  if (now.getTime() - lastTpAt >= 24 * 60 * 60 * 1000) {
+    const dayKey = now.toISOString().slice(0, 10);
+    const activeNonDemoSites = await db
+      .select({ clientId: schema.websites.clientId })
+      .from(schema.websites)
+      .where(and(eq(schema.websites.lifecycleStatus, "active"), eq(schema.websites.isDemo, false)));
+    const activeClientIds = new Set(activeNonDemoSites.map((s) => s.clientId));
+
+    const brands = await db
+      .select()
+      .from(schema.clients)
+      .where(eq(schema.clients.trustpilotEnabled, true));
+
+    let enqueuedTp = 0;
+    for (const brand of brands) {
+      const hasTarget =
+        Boolean(brand.trustpilotUrl || brand.trustpilotDomain) || activeClientIds.has(brand.id);
+      if (!hasTarget) continue;
+      if (!brand.trustpilotUrl && !brand.trustpilotDomain && !activeClientIds.has(brand.id)) continue;
+      await enqueueJob({
+        jobType: "brand_trustpilot_check",
+        payload: { clientId: brand.id },
+        dedupeKey: `tp-daily-${brand.id}-${dayKey}`,
+      });
+      enqueuedTp++;
+      if (enqueuedTp >= 30) break;
+    }
+
+    await db
+      .insert(schema.schedulerState)
+      .values({ key: "brand_daily_trustpilot", lastRunAt: now, metadata: { enqueued: enqueuedTp } })
+      .onConflictDoUpdate({
+        target: schema.schedulerState.key,
+        set: { lastRunAt: now, metadata: { enqueued: enqueuedTp } },
+      });
+  }
+
+  // Run daily Brand social link scrape & activity check (once every 24h)
+  const socialState = await db
+    .select()
+    .from(schema.schedulerState)
+    .where(eq(schema.schedulerState.key, "brand_daily_social"))
+    .limit(1);
+
+  const lastSocialAt = socialState[0]?.lastRunAt?.getTime() ?? 0;
+  if (now.getTime() - lastSocialAt >= 24 * 60 * 60 * 1000) {
+    const dayKey = now.toISOString().slice(0, 10);
+    const activeNonDemoSites = await db
+      .select({ clientId: schema.websites.clientId })
+      .from(schema.websites)
+      .where(and(eq(schema.websites.lifecycleStatus, "active"), eq(schema.websites.isDemo, false)));
+    const activeClientIds = new Set(activeNonDemoSites.map((s) => s.clientId));
+
+    const brands = await db
+      .select()
+      .from(schema.clients)
+      .where(eq(schema.clients.socialScrapeEnabled, true));
+
+    let enqueuedSocial = 0;
+    for (const brand of brands) {
+      if (!activeClientIds.has(brand.id)) continue;
+      await enqueueJob({
+        jobType: "brand_social_scrape",
+        payload: { clientId: brand.id },
+        dedupeKey: `social-daily-${brand.id}-${dayKey}`,
+      });
+      enqueuedSocial++;
+      if (enqueuedSocial >= 30) break;
+    }
+
+    await db
+      .insert(schema.schedulerState)
+      .values({ key: "brand_daily_social", lastRunAt: now, metadata: { enqueued: enqueuedSocial } })
+      .onConflictDoUpdate({
+        target: schema.schedulerState.key,
+        set: { lastRunAt: now, metadata: { enqueued: enqueuedSocial } },
+      });
   }
 
   const processed = await processQueuedJobs(25);

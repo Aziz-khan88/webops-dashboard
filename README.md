@@ -6,8 +6,24 @@ Internal developer operations dashboard for managing client & in-house websites,
 
 - **Framework**: Next.js 16 (App Router, TypeScript, Tailwind CSS)
 - **Database**: PostgreSQL via Drizzle ORM (`pg` for external `postgres://` or zero-install `@electric-sql/pglite` persisted to `.data/pgdata` by default)
+- **Deep Scraping**: `cheerio` + `playwright-core` (headless Chrome/Edge) + `fast-xml-parser` (brand social link crawling & daily Trustpilot review diffs)
 - **Background Jobs & Scheduler**: PostgreSQL `background_jobs` + `scheduler_state` (`src/instrumentation.ts` embedded worker + standalone `scripts/worker.ts`)
-- **Testing**: Vitest (`tests/acceptance.test.ts`)
+- **Testing**: Vitest (`tests/acceptance.test.ts`, `tests/brands-monitor.test.ts`)
+
+## Documentation Map (AI & Developer Readable)
+
+All codebase documentation lives in [`docs/`](./docs/INDEX.md) and cross-links every subsystem, table, API route, and UI page:
+
+- **[docs/INDEX.md](./docs/INDEX.md)** — Master Codebase Map & "Where do I edit X?" lookup table
+- **[docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md)** — Bootstrap (`instrumentation.ts`), proxy auth gate, env vars & coding rules
+- **[docs/DATABASE.md](./docs/DATABASE.md)** — Dual PostgreSQL/PGlite driver, all 24 tables, migrations, team sync & queries
+- **[docs/SECURITY_AUTH.md](./docs/SECURITY_AUTH.md)** — Session auth, RBAC roles, access groups, SSRF guard & opaque vault refs
+- **[docs/BRAND_MONITOR_SCRAPING.md](./docs/BRAND_MONITOR_SCRAPING.md)** — Cheerio + Playwright + XML deep social scraper & daily Trustpilot added/removed diff engine
+- **[docs/MONITORING_JOBS_INTEGRATIONS.md](./docs/MONITORING_JOBS_INTEGRATIONS.md)** — Uptime probes, incidents, renewals, job queue, discovery, XLSX import, WordPress AI & Git/Vercel sync
+- **[docs/API_REFERENCE.md](./docs/API_REFERENCE.md)** — Complete REST API, internal worker & webhook index
+- **[docs/FRONTEND_UI.md](./docs/FRONTEND_UI.md)** — All App Router pages, `AppShell` navigation & reusable components
+- **[docs/SCRIPTS_AND_TESTS.md](./docs/SCRIPTS_AND_TESTS.md)** — CLI scripts, standalone worker & Vitest test coverage
+- **[AGENTS.md](./AGENTS.md)** — AI agent onboarding & Next.js 16 rules
 
 ## Quick Start (Zero-Config Local Mode)
 
@@ -58,6 +74,7 @@ Internal developer operations dashboard for managing client & in-house websites,
 - [x] **Portal Launch vs. Delegated Sign-In**: Distinct `portal_launch` vs. `provider_confirmed_signin` audit events via the local single-use 60s delegated test provider (`/sandbox/delegated-portal`).
 - [x] **Monitoring, Incidents & Renewals**: 2-consecutive-failure incident confirmation, single-incident recovery timeline, fault-isolated probes, 30/14/7d deduplicated renewal reminders, and `Unknown` missing-date visibility.
 - [x] **WordPress AI Drafts & Revision-Conflict Guard**: Local WordPress REST v2 sandbox (`/api/sandbox/wp/...`) creating idempotent drafts with live previews and blocking apply (`conflict_reapproval_required`) if a post revision changes during review.
+- [x] **Brand Social Scraping & Daily Trustpilot Diffs**: Deep multi-page Cheerio + Playwright + `fast-xml-parser` social link & activity verification plus daily Trustpilot snapshot diffing (`+added`, `-removed`, `reappeared`) with anti-bot baseline protection (`/brands`).
 
 ### Requires Company Configuration for Live Production
 - [ ] **External PostgreSQL**: Set `DATABASE_URL=postgres://...` and `EMBEDDED_WORKER=false` (run `npm.cmd run worker` as a separate process).

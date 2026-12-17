@@ -229,6 +229,7 @@ function singleHopHttpRequest(
     body?: string;
     timeoutMs: number;
     rejectUnauthorized?: boolean;
+    maxBodyBytes?: number;
   }
 ): Promise<{
   status: number;
@@ -306,6 +307,7 @@ function singleHopHttpRequest(
 
         const chunks: Buffer[] = [];
         let totalBytes = 0;
+        const maxBytes = options.maxBodyBytes ?? MAX_BODY_BYTES;
 
         const finish = () => {
           if (settled) return;
@@ -319,7 +321,7 @@ function singleHopHttpRequest(
         };
 
         bodyStream.on("data", (chunk: Buffer) => {
-          const remaining = MAX_BODY_BYTES - totalBytes;
+          const remaining = maxBytes - totalBytes;
           if (remaining <= 0) {
             res.destroy();
             finish();
@@ -327,7 +329,7 @@ function singleHopHttpRequest(
           }
           chunks.push(chunk.length > remaining ? chunk.subarray(0, remaining) : chunk);
           totalBytes += Math.min(chunk.length, remaining);
-          if (totalBytes >= MAX_BODY_BYTES) {
+          if (totalBytes >= maxBytes) {
             res.destroy();
             finish();
           }
@@ -369,6 +371,7 @@ export async function safePublicFetch(
     body?: string;
     timeoutMs?: number;
     allowLocalSandbox?: boolean;
+    maxBodyBytes?: number;
   }
 ): Promise<SafeFetchResult> {
   let currentUrl = rawUrl;
@@ -390,6 +393,7 @@ export async function safePublicFetch(
       body: hop === 0 ? options?.body : undefined,
       timeoutMs,
       rejectUnauthorized: !options?.allowLocalSandbox,
+      maxBodyBytes: options?.maxBodyBytes,
     };
 
     let res: Awaited<ReturnType<typeof singleHopHttpRequest>>;
