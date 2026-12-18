@@ -703,3 +703,15 @@ export const brandTrustpilotEvents = pgTable("brand_trustpilot_events", {
   publishedAt: timestamp("published_at", { withTimezone: true }),
   detectedAt: timestamp("detected_at", { withTimezone: true }).notNull().defaultNow(),
 });
+
+export const loginRateLimits = pgTable(
+  "login_rate_limits",
+  {
+    id: serial("id").primaryKey(),
+    rateKey: text("rate_key").notNull(),
+    attempts: integer("attempts").notNull().default(0),
+    resetAt: timestamp("reset_at", { withTimezone: true }).notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("login_rate_limits_key_idx").on(t.rateKey)]
+);

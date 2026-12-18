@@ -1,10 +1,10 @@
 import { NextResponse } from "next/server";
 import { eq } from "drizzle-orm";
 import { apiErrorResponse } from "@/server/api/http";
+import { parseJsonBody, parsePositiveIntId, socialScrapeBodySchema } from "@/server/api/validation";
 import { getDb, schema } from "@/server/db";
 import { assertClientAccess, assertRole, requireUser } from "@/server/security/auth";
 import { scrapeAndCheckBrandSocials } from "@/server/brands/socialScraper";
-import type { DeepScrapeMode } from "@/server/brands/scraperEngine";
 
 export async function POST(
   req: Request,
@@ -14,10 +14,7 @@ export async function POST(
     const user = await requireUser();
     assertRole(user, ["admin", "developer"]);
     const { id } = await context.params;
-    const clientId = Number.parseInt(id, 10);
-    if (Number.isNaN(clientId)) {
-      return NextResponse.json({ error: "Invalid brand ID" }, { status: 400 });
-    }
+    const clientId = parsePositiveIntId(id, "brand ID");
 
     const db = getDb();
     const [client] = await db
@@ -31,27 +28,12 @@ export async function POST(
     }
     assertClientAccess(user, client);
 
-    let deepMode: DeepScrapeMode = "auto";
-    let maxPagesPerSite = 4;
-    try {
-      const body = (await req.json()) as {
-        deepMode?: DeepScrapeMode;
-        maxPagesPerSite?: number;
-      };
-      if (body.deepMode === "http" || body.deepMode === "auto" || body.deepMode === "browser") {
-        deepMode = body.deepMode;
-      }
-      if (typeof body.maxPagesPerSite === "number" && body.maxPagesPerSite >= 1 && body.maxPagesPerSite <= 6) {
-        maxPagesPerSite = body.maxPagesPerSite;
-      }
-    } catch {
-      // empty body uses defaults
-    }
+    const body = await parseJsonBody(req, socialScrapeBodySchema, { allowEmpty: true });
 
     const result = await scrapeAndCheckBrandSocials(clientId, {
       actorLabel: `${user.name} (Deep Scrape)`,
-      deepMode,
-      maxPagesPerSite,
+      deepMode: body.deepMode,
+      maxPagesPerSite: body.maxPagesPerSite,
     });
 
     return NextResponse.json({ result });

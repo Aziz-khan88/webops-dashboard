@@ -437,6 +437,22 @@ CREATE TABLE IF NOT EXISTS brand_trustpilot_events (
   detected_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 CREATE INDEX IF NOT EXISTS brand_trustpilot_events_client_detected_idx ON brand_trustpilot_events(client_id, detected_at DESC);
+
+CREATE TABLE IF NOT EXISTS login_rate_limits (
+  id SERIAL PRIMARY KEY,
+  rate_key TEXT NOT NULL,
+  attempts INTEGER NOT NULL DEFAULT 0,
+  reset_at TIMESTAMPTZ NOT NULL,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE UNIQUE INDEX IF NOT EXISTS login_rate_limits_key_idx ON login_rate_limits(rate_key);
+
+CREATE INDEX IF NOT EXISTS incidents_site_status_idx ON incidents(website_id, status);
+CREATE INDEX IF NOT EXISTS background_jobs_status_run_after_idx ON background_jobs(status, run_after);
+CREATE INDEX IF NOT EXISTS activity_logs_client_created_idx ON activity_logs(client_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS activity_logs_site_created_idx ON activity_logs(website_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS notifications_read_created_idx ON notifications(is_read, created_at DESC);
+CREATE INDEX IF NOT EXISTS brand_trustpilot_reviews_client_status_idx ON brand_trustpilot_reviews(client_id, status);
 `;
 
 export async function runMigrations(): Promise<void> {

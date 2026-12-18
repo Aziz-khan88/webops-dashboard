@@ -1,10 +1,18 @@
 import { NextResponse } from "next/server";
 import { executeDirectSandboxWpRequest } from "@/server/integrations/wordpress";
+import { isSandboxEnabled } from "@/server/security/secrets";
 
 async function handle(
   req: Request,
   context: { params: Promise<{ siteSlug: string; path: string[] }> }
 ) {
+  if (!isSandboxEnabled()) {
+    return NextResponse.json(
+      { error: "Sandbox WordPress endpoint is disabled in production." },
+      { status: 403 }
+    );
+  }
+
   const { siteSlug, path } = await context.params;
   const relPath = path.join("/");
   let body: Record<string, unknown> | undefined;

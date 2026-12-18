@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { apiErrorResponse } from "@/server/api/http";
+import { createClientBodySchema, parseJsonBody } from "@/server/api/validation";
 import { logActivity } from "@/server/activity";
 import { getDb, schema } from "@/server/db";
 import { getAccessibleClients } from "@/server/queries/dashboard";
@@ -19,27 +20,14 @@ export async function POST(req: Request) {
   try {
     const user = await requireUser();
     assertRole(user, ["admin", "developer"]);
-    const body = (await req.json()) as {
-      name?: string;
-      recordType?: "client" | "in_house";
-      niche?: string;
-      audience?: string;
-      accessGroup?: string;
-      isRestricted?: boolean;
-      internalOwnerId?: number;
-    };
+    const body = await parseJsonBody(req, createClientBodySchema);
 
-    const name = (body.name ?? "").trim();
-    if (!name) {
-      return NextResponse.json({ error: "Client/Brand name is required" }, { status: 400 });
-    }
-
-    const accessGroup = body.accessGroup?.trim() || user.accessGroups[0] || "core_engineering";
+    const accessGroup = body.accessGroup || user.accessGroups[0] || "core_engineering";
     if (user.role !== "admin" && !user.accessGroups.includes(accessGroup)) {
       return NextResponse.json({ error: "Forbidden access group" }, { status: 403 });
     }
 
-    const slug = `${name
+    const slug = `${body.name
       .toLowerCase()
       .replace(/[^a-z0-9]+/g, "-")
       .replace(/^-+|-+$/g, "")}-${Math.floor(Math.random() * 1000)}`;
@@ -48,14 +36,14 @@ export async function POST(req: Request) {
     const inserted = await db
       .insert(schema.clients)
       .values({
-        name,
+        name: body.name,
         slug,
-        recordType: body.recordType === "in_house" ? "in_house" : "client",
-        niche: body.niche?.trim() || "",
-        audience: body.audience?.trim() || "",
+        recordType: body.recordType,
+        niche: body.niche,
+        audience: body.audience,
         internalOwnerId: body.internalOwnerId ?? user.id,
         accessGroup,
-        isRestricted: Boolean(body.isRestricted),
+        isRestricted: body.isRestricted,
       })
       .returning();
 

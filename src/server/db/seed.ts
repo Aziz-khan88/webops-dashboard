@@ -24,6 +24,7 @@ export async function seedDemoData(options?: { force?: boolean }): Promise<{
   }
 
   if (options?.force) {
+    await db.delete(schema.loginRateLimits);
     await db.delete(schema.brandTrustpilotEvents);
     await db.delete(schema.brandTrustpilotReviews);
     await db.delete(schema.brandTrustpilotRuns);

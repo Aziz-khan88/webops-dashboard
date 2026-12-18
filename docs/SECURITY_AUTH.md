@@ -8,7 +8,10 @@
 
 - **Password Hashing**: `crypto.scryptSync` with 16-byte random salt (`salt:hexHash`), compared using `crypto.timingSafeEqual`.
 - **Session Cookies**: `opspulse_session` (`httpOnly`, `sameSite: "lax"`). Raw 32-byte token lives in the cookie; only its HMAC-SHA256 digest (`SESSION_SECRET`) is persisted in `sessions`.
-- **Rate Limiting**: [login/route.ts](../src/app/api/auth/login/route.ts) enforces an in-memory lockout after 10 failed attempts per `ip:email` within 15 minutes.
+- **Rate Limiting**: [login/route.ts](../src/app/api/auth/login/route.ts) persists brute-force lockouts in PostgreSQL (`login_rate_limits` via [rateLimit.ts](../src/server/security/rateLimit.ts)) after 10 failed attempts per `ip:email` within 15 minutes (survives restarts and multi-instance deployments).
+- **Constant-Time & Fail-Fast Secrets ([secrets.ts](../src/server/security/secrets.ts))**: All shared secrets (`SESSION_SECRET`, `WORKER_SECRET`, `WP_ACTIVITY_WEBHOOK_SECRET`, `TRUSTPILOT_WEBHOOK_SECRET`, `signupInviteCode`) use SHA-256 `crypto.timingSafeEqual` (`timingSafeEqualStrings`), fail fast in `NODE_ENV=production` if unset, and automatically disable `/api/sandbox/*` routes in production.
+- **Zod Request Validation ([validation.ts](../src/server/api/validation.ts))**: Runtime schema parsing (`parseJsonBody` + `parsePositiveIntId`) returns structured `400 VALIDATION_ERROR` responses via [http.ts](../src/server/api/http.ts).
+- **HTTP Security Headers ([next.config.ts](../next.config.ts))**: Global `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy`, `Permissions-Policy`, and production `Strict-Transport-Security`.
 - **Invite-Gated Signup**: [signup/route.ts](../src/app/api/auth/signup/route.ts) validates `inviteCode` against [workspaceConfig.ts](../src/server/security/workspaceConfig.ts).
 
 ### Role Matrix

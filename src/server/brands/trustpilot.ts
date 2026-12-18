@@ -1,7 +1,7 @@
 import crypto from "node:crypto";
 import * as cheerio from "cheerio";
 import * as XLSX from "xlsx";
-import { and, desc, eq } from "drizzle-orm";
+import { and, desc, eq, inArray } from "drizzle-orm";
 import { getDb, schema } from "@/server/db";
 import { logActivity } from "@/server/activity";
 import { dispatchInternalAlert } from "@/server/monitoring/engine";
@@ -311,16 +311,18 @@ export function parseTrustpilotPageHtml(html: string): ParsedTrustpilotPage | nu
     };
   }
 
-  // Tier 3: Cheerio DOM Review Card Parser
+  // Tier 3: Cheerio DOM Review Card Parser (stable data-* attrs + resilient class-prefix fallback)
   const domReviews: ParsedTrustpilotReview[] = [];
   const cardSelector =
-    'article[data-service-review-card-paper], [data-service-review-card-paper="true"], article[data-review-id]';
+    'article[data-service-review-card-paper], [data-service-review-card-paper="true"], article[data-review-id], article:has([data-service-review-rating])';
 
   $(cardSelector).each((_, cardEl) => {
     const card = $(cardEl);
     const authorName =
       card
-        .find('[data-consumer-name-typography="true"], [data-consumer-name-typography]')
+        .find(
+          '[data-consumer-name-typography="true"], [data-consumer-name-typography], [class*="consumerName"]'
+        )
         .first()
         .text()
         .trim() || "Anonymous";
@@ -332,7 +334,9 @@ export function parseTrustpilotPageHtml(html: string): ParsedTrustpilotPage | nu
       .text()
       .trim();
     const body = card
-      .find('[data-service-review-text-typography="true"], [data-service-review-text-typography]')
+      .find(
+        '[data-service-review-text-typography="true"], [data-service-review-text-typography], [class*="styles_reviewContent"]'
+      )
       .first()
       .text()
       .trim();
@@ -343,6 +347,7 @@ export function parseTrustpilotPageHtml(html: string): ParsedTrustpilotPage | nu
       .trim();
     const ratingAttr =
       card.find("[data-service-review-rating]").first().attr("data-service-review-rating") ||
+      card.find('[class*="styles_reviewHeader"]').first().attr("data-service-review-rating") ||
       card.attr("data-service-review-rating") ||
       "5";
     const rating = Math.min(5, Math.max(1, Number.parseInt(ratingAttr, 10) || 5));
@@ -594,7 +599,9 @@ export function parseTrustpilotImportPayload(input: {
 
     const normalized = normalizeFlexibleReviewObject({
       externalReviewId: pick(/^(review_?id|id|external_?id)$/i),
-      authorName: pick(/^(author|author_?name|consumer|consumer_?name|reviewer|customer|name)$/i),
+      authorName: pick(
+        /^(username|user_?name|author|author_?name|consumer|consumer_?name|reviewer|customer|name)$/i
+      ),
       rating: pick(/^(rating|stars|star_?rating|score)$/i) || "5",
       title: pick(/^(title|review_?title|headline|subject)$/i),
       body: pick(/^(body|text|content|review_?text|review_?content|review_?body|comment|message)$/i),
@@ -1566,14 +1573,19 @@ export async function getBrandMonitorOverview(clientIds: number[]) {
   }
 
   const [allSocials, allRuns, allEvents, allReviews] = await Promise.all([
-    db.select().from(schema.brandSocialLinks),
+    db
+      .select()
+      .from(schema.brandSocialLinks)
+      .where(inArray(schema.brandSocialLinks.clientId, clientIds)),
     db
       .select()
       .from(schema.brandTrustpilotRuns)
+      .where(inArray(schema.brandTrustpilotRuns.clientId, clientIds))
       .orderBy(desc(schema.brandTrustpilotRuns.checkedAt), desc(schema.brandTrustpilotRuns.id)),
     db
       .select()
       .from(schema.brandTrustpilotEvents)
+      .where(inArray(schema.brandTrustpilotEvents.clientId, clientIds))
       .orderBy(
         desc(schema.brandTrustpilotEvents.detectedAt),
         desc(schema.brandTrustpilotEvents.id)
@@ -1583,13 +1595,12 @@ export async function getBrandMonitorOverview(clientIds: number[]) {
         clientId: schema.brandTrustpilotReviews.clientId,
         status: schema.brandTrustpilotReviews.status,
       })
-      .from(schema.brandTrustpilotReviews),
+      .from(schema.brandTrustpilotReviews)
+      .where(inArray(schema.brandTrustpilotReviews.clientId, clientIds)),
   ]);
 
-  const allowed = new Set(clientIds);
   const socialByClient = new Map<number, Array<typeof schema.brandSocialLinks.$inferSelect>>();
   for (const s of allSocials) {
-    if (!allowed.has(s.clientId)) continue;
     const arr = socialByClient.get(s.clientId) ?? [];
     arr.push(s);
     socialByClient.set(s.clientId, arr);
@@ -1597,7 +1608,6 @@ export async function getBrandMonitorOverview(clientIds: number[]) {
 
   const latestRunByClient = new Map<number, typeof schema.brandTrustpilotRuns.$inferSelect>();
   for (const r of allRuns) {
-    if (!allowed.has(r.clientId)) continue;
     if (!latestRunByClient.has(r.clientId)) {
       latestRunByClient.set(r.clientId, r);
     }
@@ -1608,7 +1618,6 @@ export async function getBrandMonitorOverview(clientIds: number[]) {
     Array<typeof schema.brandTrustpilotEvents.$inferSelect>
   >();
   for (const ev of allEvents) {
-    if (!allowed.has(ev.clientId)) continue;
     const arr = recentEventsByClient.get(ev.clientId) ?? [];
     if (arr.length < 25) {
       arr.push(ev);
@@ -1618,7 +1627,6 @@ export async function getBrandMonitorOverview(clientIds: number[]) {
 
   const reviewCountsByClient = new Map<number, { active: number; removed: number }>();
   for (const rev of allReviews) {
-    if (!allowed.has(rev.clientId)) continue;
     const curr = reviewCountsByClient.get(rev.clientId) ?? { active: 0, removed: 0 };
     if (rev.status === "removed") curr.removed++;
     else curr.active++;

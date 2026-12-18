@@ -3,6 +3,7 @@ import { cookies } from "next/headers";
 import { eq, and, gt } from "drizzle-orm";
 import { getDb, schema } from "@/server/db";
 import type { UserRole } from "@/server/db/schema";
+import { resolveRuntimeSecret } from "@/server/security/secrets";
 
 export const SESSION_COOKIE_NAME = "opspulse_session";
 
@@ -42,7 +43,7 @@ export function verifyPassword(password: string, stored: string): boolean {
 }
 
 export function hashSessionToken(token: string): string {
-  const secret = process.env.SESSION_SECRET || "opspulse-local-dev-session-secret";
+  const secret = resolveRuntimeSecret("SESSION_SECRET", "opspulse-local-dev-session-secret");
   return crypto.createHmac("sha256", secret).update(token).digest("hex");
 }
 

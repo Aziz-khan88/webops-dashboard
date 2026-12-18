@@ -69,11 +69,12 @@ See [BRAND_MONITOR_SCRAPING.md](./BRAND_MONITOR_SCRAPING.md) for engine internal
 
 ---
 
-## 5. Internal Worker, Webhooks & Local Sandboxes
+## 5. Health, Internal Worker, Webhooks & Local Sandboxes
 
 | Endpoint | Methods | Auth | File | Purpose |
 | --- | --- | --- | --- | --- |
-| `/api/internal/worker/tick` | `POST` | `x-worker-secret` header | [tick/route.ts](../src/app/api/internal/worker/tick/route.ts) | Executes one `runSchedulerTick()` cycle (used by [scripts/worker.ts](../scripts/worker.ts) in PGlite mode). |
+| `/api/health` | `GET` | Public | [health/route.ts](../src/app/api/health/route.ts) | Live DB `SELECT 1` probe, DB driver, latency, and worker heartbeat for uptime/load balancers. |
+| `/api/internal/worker/tick` | `POST` | `x-worker-secret` (constant-time) | [tick/route.ts](../src/app/api/internal/worker/tick/route.ts) | Executes one `runSchedulerTick()` cycle (used by [scripts/worker.ts](../scripts/worker.ts) in PGlite mode). |
 | `/api/webhooks/wp-activity` | `POST` | `x-wp-webhook-secret` header | [wp-activity/route.ts](../src/app/api/webhooks/wp-activity/route.ts) | Receives WordPress login/post/plugin activity webhooks. |
 | `/api/webhooks/trustpilot-snapshot` | `POST` | `x-trustpilot-webhook-secret` header | [trustpilot-snapshot/route.ts](../src/app/api/webhooks/trustpilot-snapshot/route.ts) | Receives automated daily Trustpilot review snapshots (Zapier/Make/n8n) and runs added/removed diffing. |
 | `/api/sandbox/delegated/exchange` | `POST` | Single-use ticket | [exchange/route.ts](../src/app/api/sandbox/delegated/exchange/route.ts) | Exchanges 60s delegated ticket and logs `provider_confirmed_signin`. |

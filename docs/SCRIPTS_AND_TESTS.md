@@ -48,6 +48,15 @@ Every test runs against a fresh in-memory PGlite database via `resetDbForTesting
 4. **Trustpilot JSON-LD Fallback**: Parses Schema.org `AggregateRating` + `Review` when `__NEXT_DATA__` is absent.
 5. **Deep Multi-Page Crawl & Cheerio Extraction**: Extracts `twitter:site` meta tags, `data-href` buttons, JSON-LD `sameAs`, `<link rel="me">`, crawls `/contact-us`, and detects JS SPA shells (`looksLikeJsRenderedShell`).
 6. **Tier-3 Cheerio DOM Trustpilot Card Parser**: Extracts reviews, ratings, timestamps, and brand replies from rendered `article[data-service-review-card-paper]` HTML.
+7. **Official Trustpilot Business API v1**: Resolves & caches `trustpilotBusinessUnitId` and diffs daily reviews with zero `403` blocks.
+8. **CSV / JSON Snapshot Import Diffs**: Verifies exact `+New Added` and `-Old Removed` tracking across imported CSV and JSON snapshots.
+
+### [tests/security-hardening.test.ts](../tests/security-hardening.test.ts) (5 Security, Validation & Performance Tests)
+1. **Constant-Time & Fail-Fast Secrets**: Verifies `timingSafeEqualStrings`, production fail-fast missing-secret guard, and production sandbox disablement.
+2. **Zod Request Validation & Positive Int IDs**: Verifies malformed JSON/email/ID payloads throw structured `ValidationError`.
+3. **Persistent PostgreSQL Login Rate Limiting**: Verifies brute-force lockout persists in `login_rate_limits` and clears on login.
+4. **Production Health & Auth Coverage**: Verifies `/api/health` returns `200` with DB latency and `/api/imports/sample` rejects unauthenticated calls (`401`).
+5. **SQL `inArray()` Pushdown**: Verifies `getBrandMonitorOverview()` filters strictly in SQL.
 
 ---
 

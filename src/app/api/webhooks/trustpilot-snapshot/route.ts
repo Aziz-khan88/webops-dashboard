@@ -1,33 +1,28 @@
 import { NextResponse } from "next/server";
 import { eq } from "drizzle-orm";
+import { apiErrorResponse } from "@/server/api/http";
+import { parseJsonBody, trustpilotWebhookBodySchema } from "@/server/api/validation";
 import { getDb, schema } from "@/server/db";
+import { timingSafeEqualStrings } from "@/server/security/secrets";
 import { getWorkspaceSecurityConfig } from "@/server/security/workspaceConfig";
 import { importTrustpilotSnapshotForBrand } from "@/server/brands/trustpilot";
 
 /**
  * Daily Trustpilot Snapshot Webhook (for Zapier, Make, n8n, or Trustpilot Business webhooks).
- * Auth header: x-trustpilot-webhook-secret
+ * Auth header: x-trustpilot-webhook-secret (constant-time comparison).
  */
 export async function POST(req: Request) {
   try {
     const cfg = await getWorkspaceSecurityConfig();
     const provided = req.headers.get("x-trustpilot-webhook-secret")?.trim() || "";
-    if (!provided || provided !== cfg.trustpilotWebhookSecret) {
+    if (!provided || !timingSafeEqualStrings(provided, cfg.trustpilotWebhookSecret)) {
       return NextResponse.json({ error: "Invalid Trustpilot webhook secret" }, { status: 401 });
     }
 
-    const body = (await req.json()) as {
-      clientId?: number;
-      domain?: string;
-      trustScore?: string | number;
-      totalReviews?: number;
-      reviews?: Array<Record<string, unknown>>;
-      html?: string;
-      csv?: string;
-    };
+    const body = await parseJsonBody(req, trustpilotWebhookBodySchema);
 
     const db = getDb();
-    let clientId = body.clientId ? Number(body.clientId) : null;
+    let clientId = body.clientId ?? null;
 
     if (!clientId && body.domain) {
       const cleanDomain = body.domain
@@ -75,9 +70,6 @@ export async function POST(req: Request) {
 
     return NextResponse.json({ ok: true, result });
   } catch (err) {
-    return NextResponse.json(
-      { error: err instanceof Error ? err.message : "Trustpilot webhook failed" },
-      { status: 400 }
-    );
+    return apiErrorResponse(err);
   }
 }

@@ -1,17 +1,20 @@
 import { NextResponse } from "next/server";
 import { eq } from "drizzle-orm";
+import { cookies } from "next/headers";
 import { getDb, schema } from "@/server/db";
+import { apiErrorResponse } from "@/server/api/http";
+import { loginBodySchema, parseJsonBody } from "@/server/api/validation";
 import {
   createSessionForUser,
   revokeSessionToken,
   SESSION_COOKIE_NAME,
   verifyPassword,
 } from "@/server/security/auth";
-import { cookies } from "next/headers";
-
-const loginFailures = new Map<string, { count: number; resetAt: number }>();
-const MAX_FAILED_LOGINS = 10;
-const LOCK_WINDOW_MS = 15 * 60 * 1000;
+import {
+  checkLoginRateLimit,
+  clearLoginRateLimit,
+  recordFailedLoginAttempt,
+} from "@/server/security/rateLimit";
 
 function getClientIp(req: Request): string {
   const fwd = req.headers.get("x-forwarded-for");
@@ -21,26 +24,19 @@ function getClientIp(req: Request): string {
 
 export async function POST(req: Request) {
   try {
-    const body = (await req.json()) as {
-      email?: string;
-      password?: string;
-      rememberMe?: boolean;
-    };
-    const email = (body.email ?? "").trim().toLowerCase();
-    const password = body.password ?? "";
-    const rateKey = `${getClientIp(req)}:${email || "unknown"}`;
-    const nowMs = Date.now();
-    const record = loginFailures.get(rateKey);
-    if (record && record.resetAt > nowMs && record.count >= MAX_FAILED_LOGINS) {
-      const retryMins = Math.max(1, Math.ceil((record.resetAt - nowMs) / 60000));
+    const parsed = await parseJsonBody(req, loginBodySchema);
+    const email = parsed.email.toLowerCase();
+    const password = parsed.password;
+    const rateKey = `${getClientIp(req)}:${email}`;
+
+    const limitStatus = await checkLoginRateLimit(rateKey);
+    if (!limitStatus.allowed) {
       return NextResponse.json(
-        { error: `Too many failed login attempts. Try again in ${retryMins} minute(s).` },
+        {
+          error: `Too many failed login attempts. Try again in ${limitStatus.retryAfterMinutes} minute(s).`,
+        },
         { status: 429 }
       );
-    }
-
-    if (!email || !password) {
-      return NextResponse.json({ error: "Email and password are required" }, { status: 400 });
     }
 
     const db = getDb();
@@ -52,16 +48,12 @@ export async function POST(req: Request) {
 
     const user = users[0];
     if (!user || !verifyPassword(password, user.passwordHash)) {
-      const nextCount = record && record.resetAt > nowMs ? record.count + 1 : 1;
-      loginFailures.set(rateKey, {
-        count: nextCount,
-        resetAt: record && record.resetAt > nowMs ? record.resetAt : nowMs + LOCK_WINDOW_MS,
-      });
+      await recordFailedLoginAttempt(rateKey);
       return NextResponse.json({ error: "Invalid email or password" }, { status: 401 });
     }
 
-    loginFailures.delete(rateKey);
-    const { token, expiresAt } = await createSessionForUser(user.id, Boolean(body.rememberMe));
+    await clearLoginRateLimit(rateKey);
+    const { token, expiresAt } = await createSessionForUser(user.id, Boolean(parsed.rememberMe));
     const res = NextResponse.json({
       user: {
         id: user.id,
@@ -83,10 +75,7 @@ export async function POST(req: Request) {
     });
     return res;
   } catch (err) {
-    return NextResponse.json(
-      { error: err instanceof Error ? err.message : "Login failed" },
-      { status: 400 }
-    );
+    return apiErrorResponse(err);
   }
 }
 

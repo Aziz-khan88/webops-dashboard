@@ -16,6 +16,7 @@ import {
   Menu,
   Search,
   Settings,
+  Share2,
   Star,
   X,
 } from "lucide-react";
@@ -187,30 +188,42 @@ export function AppShell({
 
   const navGroups = [
     {
-      label: "OPERATIONS",
+      label: "DASHBOARD",
+      items: [{ href: "/", label: "Overview", icon: Home, count: counts?.totalSites }],
+    },
+    {
+      label: "BRAND INTELLIGENCE",
       items: [
-        { href: "/", label: "Overview", icon: Home, count: counts?.totalSites },
-        { href: "/inhouse", label: "In-House Brands", icon: Building2 },
-        { href: "/brands", label: "Brand Monitor", icon: Star },
+        { href: "/brands", label: "Brand Directory", icon: Building2 },
+        { href: "/brands/socials", label: "Social Media Audit", icon: Share2 },
+        { href: "/brands/trustpilot", label: "Trustpilot Diffs", icon: Star },
+      ],
+    },
+    {
+      label: "WEBSITES & INFRA",
+      items: [
+        { href: "/inhouse", label: "In-House Infra", icon: Building2 },
         { href: "/websites", label: "Client Websites", icon: Globe },
         { href: "/clients", label: "Client Portfolios", icon: Briefcase },
       ],
     },
     {
-      label: "RELIABILITY & WORK",
+      label: "OPERATIONS & SYSTEM",
       items: [
-        { href: "/monitoring", label: "Monitoring", icon: Activity, count: counts?.openIncidents },
-        { href: "/tasks", label: "Tasks", icon: CheckSquare, count: counts?.tasksAwaitingReview },
+        {
+          href: "/monitoring",
+          label: "Uptime & Incidents",
+          icon: Activity,
+          count: counts?.openIncidents,
+        },
+        { href: "/tasks", label: "Tasks & Content", icon: CheckSquare, count: counts?.tasksAwaitingReview },
+        { href: "/settings", label: "Settings", icon: Settings },
       ],
-    },
-    {
-      label: "SYSTEM",
-      items: [{ href: "/settings", label: "Settings", icon: Settings }],
     },
   ];
 
   const isNavActive = (href: string) => {
-    if (href === "/") return pathname === "/";
+    if (href === "/" || href === "/brands") return pathname === href;
     return pathname === href || pathname.startsWith(`${href}/`);
   };
 

@@ -11,6 +11,7 @@ import { syncEnvironmentDeployment } from "@/server/integrations/deployments";
 import { executeWpAiTask } from "@/server/integrations/wordpress";
 import { scrapeAndCheckBrandSocials } from "@/server/brands/socialScraper";
 import { runTrustpilotCheckForBrand } from "@/server/brands/trustpilot";
+import { pruneExpiredRateLimits } from "@/server/security/rateLimit";
 import { redactSecrets } from "@/server/security/redaction";
 
 export type JobType = typeof schema.backgroundJobs.$inferInsert["jobType"];
@@ -386,6 +387,7 @@ export async function runSchedulerTick(): Promise<{
           )
         ),
       db.delete(schema.sessions).where(lt(schema.sessions.expiresAt, now)),
+      pruneExpiredRateLimits(now),
     ]);
     await db
       .insert(schema.schedulerState)

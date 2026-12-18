@@ -1,10 +1,18 @@
 import crypto from "node:crypto";
 import { NextResponse } from "next/server";
-import { eq } from "drizzle-orm";
+import { and, eq, isNull } from "drizzle-orm";
 import { logActivity } from "@/server/activity";
 import { getDb, schema } from "@/server/db";
+import { isSandboxEnabled } from "@/server/security/secrets";
 
 export async function POST(req: Request) {
+  if (!isSandboxEnabled()) {
+    return NextResponse.json(
+      { error: "Sandbox delegated portal is disabled in production." },
+      { status: 403 }
+    );
+  }
+
   const body = (await req.json().catch(() => ({}))) as { ticket?: string };
   const rawTicket = (body.ticket ?? "").trim();
   if (!rawTicket) {
@@ -33,10 +41,21 @@ export async function POST(req: Request) {
   }
 
   const now = new Date();
-  await db
+  // Atomic compare-and-set prevents concurrent double-redemption race conditions
+  const claimed = await db
     .update(schema.sandboxDelegatedTickets)
     .set({ consumedAt: now })
-    .where(eq(schema.sandboxDelegatedTickets.id, ticket.id));
+    .where(
+      and(
+        eq(schema.sandboxDelegatedTickets.id, ticket.id),
+        isNull(schema.sandboxDelegatedTickets.consumedAt)
+      )
+    )
+    .returning();
+
+  if (!claimed[0]) {
+    return NextResponse.json({ error: "Delegated ticket already consumed" }, { status: 409 });
+  }
 
   const [siteRows, userRows] = await Promise.all([
     db.select().from(schema.websites).where(eq(schema.websites.id, ticket.websiteId)).limit(1),

@@ -647,5 +647,21 @@ describe("Brand Social Scraper & Daily Trustpilot Diff Engine", () => {
     expect(diffRun.isBaseline).toBe(false);
     expect(diffRun.addedReviewIds).toEqual(["csv-3"]);
     expect(diffRun.removedReviewIds).toEqual(["csv-2"]);
+
+    // Verify compatibility with the Colab notebook CSV schema (Username, Total reviews, location, date, content, Rating)
+    const colabCsv = [
+      "Username,Total reviews,location,date,content,Rating",
+      'Jorge Guilherme Eggers,3 reviews,BR,"Dec 13, 2022",Great company and smooth support,5',
+      'Stéphane MOTARD,4 reviews,ES,"Aug 6, 2022",Still waiting on refund,1',
+    ].join("\n");
+    const colabParsed = importTrustpilotSnapshotForBrand(client.id, {
+      format: "csv",
+      textContent: colabCsv,
+      now: new Date("2026-12-17T08:00:00Z"),
+    });
+    const colabRes = await colabParsed;
+    expect(colabRes.scrapeStatus).toBe("ok");
+    expect(colabRes.scrapedReviewCount).toBe(2);
+    expect(colabRes.addedCount).toBe(2);
   });
 });

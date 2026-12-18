@@ -8,7 +8,11 @@
 
 - **Root Layout ([src/app/layout.tsx](../src/app/layout.tsx)) & Styles ([src/app/globals.css](../src/app/globals.css))**: Dark-mode operations UI (`#0b0f19` canvas, `#121624`/`#161822` cards, `#1f2433`/`#2a2a33` borders, indigo/violet accents, Geist Sans & Geist Mono fonts).
 - **Shared App Shell ([src/components/shell/AppShell.tsx](../src/components/shell/AppShell.tsx))**:
-  - Left sidebar navigation (`OPERATIONS`: Overview, In-House Brands, **Brand Monitor**, Client Websites, Client Portfolios; `RELIABILITY & WORK`: Monitoring, Tasks; `SYSTEM`: Settings).
+  - Left sidebar navigation organized into 4 clear sections:
+    - `DASHBOARD`: Overview (`/`)
+    - `BRAND INTELLIGENCE`: **Brand Directory** (`/brands`), **Social Media Audit** (`/brands/socials`), **Trustpilot Diffs** (`/brands/trustpilot`)
+    - `WEBSITES & INFRA`: In-House Infra (`/inhouse`), Client Websites (`/websites`), Client Portfolios (`/clients`)
+    - `OPERATIONS & SYSTEM`: Uptime & Incidents (`/monitoring`), Tasks & Content (`/tasks`), Settings (`/settings`)
   - Top sticky toolbar with breadcrumb, `Ctrl/Cmd+K` quick-search command palette across websites, live notifications inbox (`PATCH /api/notifications`), local clock, and user session menu (`/api/auth/me` + logout).
 
 ---
@@ -19,7 +23,9 @@
 | --- | --- | --- | --- |
 | `/` | [src/app/page.tsx](../src/app/page.tsx) | Server → [OverviewClient.tsx](../src/components/overview/OverviewClient.tsx) | Main executive WebOps overview: KPI strip, charts, open incidents, upcoming renewals, activity log. |
 | `/inhouse` | [src/app/inhouse/page.tsx](../src/app/inhouse/page.tsx) | Client | In-House Brands portfolio cards & infrastructure/deployment matrix (Git/Vercel/AWS/WHM). |
-| `/brands` | [src/app/brands/page.tsx](../src/app/brands/page.tsx) | Client | **Brand Social & Trustpilot Monitor**: Deep Scrape depth selector (`auto`/`browser`/`http`), KPI strip, brand list with social health pills & Trustpilot `+new`/`-removed` badges, detail inspector with Added/Removed Diff Log, Active/Removed Reviews, Daily Run History, and Social Links manager. |
+| `/brands` | [src/app/brands/page.tsx](../src/app/brands/page.tsx) | Client | **Brand Directory**: Executive Table & Card Grid views, smart sorting (active/scraped brands first), interactive KPI filtering, 1-click CSV export, `+ Add Brand` modal, and spacious slide-over Brand Inspector drawer. |
+| `/brands/socials` | [src/app/brands/socials/page.tsx](../src/app/brands/socials/page.tsx) | Client | **Social Media Audit**: Cross-brand social channel health table filtering by platform, brand, broken links (404/dead), and stale channels (>30d inactive), with 1-click re-scrape. |
+| `/brands/trustpilot` | [src/app/brands/trustpilot/page.tsx](../src/app/brands/trustpilot/page.tsx) | Client | **Trustpilot Daily Diffs**: Dedicated cross-brand Trustpilot board + live `+New Added` / `−Old Removed` review diff feed with inline CSV/JSON/HTML snapshot import and 1–2★ alert filter. |
 | `/websites` | [src/app/websites/page.tsx](../src/app/websites/page.tsx) | Client | Searchable, filterable Client Websites inventory with bulk lifecycle actions & quick probe. |
 | `/websites/new` | [src/app/websites/new/page.tsx](../src/app/websites/new/page.tsx) | Client | Single-website onboarding wizard with live DNS/HTTP/TLS/RDAP discovery & hosting match. |
 | `/websites/import` | [src/app/websites/import/page.tsx](../src/app/websites/import/page.tsx) | Client | XLSX/CSV bulk spreadsheet importer with column mapping, conflict preview & secret stripping. |
@@ -47,6 +53,9 @@
 | `EnvEditorModal` | [EnvEditorModal.tsx](../src/components/infra/EnvEditorModal.tsx) | Modal for editing Git repos, Vercel/AWS environments, and hosting links. |
 | `AssignTaskModal` | [AssignTaskModal.tsx](../src/components/tasks/AssignTaskModal.tsx) | Creates new WordPress AI draft/update or ops maintenance tasks. |
 | `TaskReviewDrawer` | [TaskReviewDrawer.tsx](../src/components/tasks/TaskReviewDrawer.tsx) | Side-by-side line diff viewer, live preview link, and approval/conflict controls. |
+| `AddBrandModal` | [AddBrandModal.tsx](../src/components/brands/AddBrandModal.tsx) | 1-step modal to add a brand, link its website, set Trustpilot domain, and auto-scrape social links. |
+| `BrandDetailDrawer` | [BrandDetailDrawer.tsx](../src/components/brands/BrandDetailDrawer.tsx) | Slide-over Brand Inspector with Executive Summary, Social Media table, Trustpilot Diff Log, collapsible Settings, and CSV/JSON/HTML Snapshot Import. |
+| `Brand Types & Helpers` | [types.ts](../src/components/brands/types.ts) | Shared Brand Monitor TypeScript interfaces, platform labels, and status pill helpers. |
 | `AuthVisualPanel` | [AuthVisualPanel.tsx](../src/components/auth/AuthVisualPanel.tsx) | Left visual branding panel shared by `/login` and `/signup`. |
 
 ---

@@ -1,4 +1,6 @@
 import { NextResponse } from "next/server";
+import { apiErrorResponse } from "@/server/api/http";
+import { requireUser } from "@/server/security/auth";
 
 const SAMPLE_CSV = [
   "client,site_name,url,platform,ownership,admin_url,vault_ref,registrar,dns,repo,branch,domain_expiry,ssl_expiry,hosting_expiry",
@@ -8,11 +10,16 @@ const SAMPLE_CSV = [
 ].join("\n");
 
 export async function GET() {
-  return new NextResponse(SAMPLE_CSV, {
-    status: 200,
-    headers: {
-      "content-type": "text/csv; charset=utf-8",
-      "content-disposition": 'attachment; filename="opspulse-sample-websites.csv"',
-    },
-  });
+  try {
+    await requireUser();
+    return new NextResponse(SAMPLE_CSV, {
+      status: 200,
+      headers: {
+        "content-type": "text/csv; charset=utf-8",
+        "content-disposition": 'attachment; filename="opspulse-sample-websites.csv"',
+      },
+    });
+  } catch (err) {
+    return apiErrorResponse(err);
+  }
 }

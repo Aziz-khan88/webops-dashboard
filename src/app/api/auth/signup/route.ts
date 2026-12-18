@@ -1,11 +1,14 @@
 import { NextResponse } from "next/server";
 import { eq } from "drizzle-orm";
 import { getDb, schema } from "@/server/db";
+import { apiErrorResponse } from "@/server/api/http";
+import { parseJsonBody, signupBodySchema } from "@/server/api/validation";
 import {
   createSessionForUser,
   hashPassword,
   SESSION_COOKIE_NAME,
 } from "@/server/security/auth";
+import { timingSafeEqualStrings } from "@/server/security/secrets";
 import { getWorkspaceSecurityConfig } from "@/server/security/workspaceConfig";
 
 function computeInitials(name: string): string {
@@ -21,41 +24,21 @@ function computeInitials(name: string): string {
 
 export async function POST(req: Request) {
   try {
-    const body = (await req.json()) as {
-      name?: string;
-      email?: string;
-      password?: string;
-      jobTitle?: string;
-      inviteCode?: string;
-    };
-
-    const name = (body.name ?? "").trim();
-    const email = (body.email ?? "").trim().toLowerCase();
-    const password = body.password ?? "";
-    const jobTitle = (body.jobTitle ?? "").trim() || "Team Member";
-    const inviteCode = (body.inviteCode ?? "").trim();
+    const parsed = await parseJsonBody(req, signupBodySchema);
+    const name = parsed.name;
+    const email = parsed.email.toLowerCase();
+    const password = parsed.password;
+    const jobTitle = parsed.jobTitle || "Team Member";
+    const inviteCode = parsed.inviteCode;
 
     const securityCfg = await getWorkspaceSecurityConfig();
-    if (!inviteCode || inviteCode !== securityCfg.signupInviteCode) {
+    if (!inviteCode || !timingSafeEqualStrings(inviteCode, securityCfg.signupInviteCode)) {
       return NextResponse.json(
         {
           error:
             "Valid Workspace Invite Code is required. Contact Head of Development (Ahsan Sahal).",
         },
         { status: 403 }
-      );
-    }
-
-    if (!name || name.length < 2) {
-      return NextResponse.json({ error: "Full name is required." }, { status: 400 });
-    }
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-      return NextResponse.json({ error: "Valid work email is required." }, { status: 400 });
-    }
-    if (password.length < 8) {
-      return NextResponse.json(
-        { error: "Password must be at least 8 characters long." },
-        { status: 400 }
       );
     }
 
@@ -114,9 +97,6 @@ export async function POST(req: Request) {
     });
     return res;
   } catch (err) {
-    return NextResponse.json(
-      { error: err instanceof Error ? err.message : "Signup failed" },
-      { status: 400 }
-    );
+    return apiErrorResponse(err);
   }
 }

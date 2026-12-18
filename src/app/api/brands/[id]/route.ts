@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { desc, eq } from "drizzle-orm";
 import { apiErrorResponse } from "@/server/api/http";
+import { parseJsonBody, parsePositiveIntId, patchBrandBodySchema } from "@/server/api/validation";
 import { logActivity } from "@/server/activity";
 import { getDb, schema } from "@/server/db";
 import { assertClientAccess, assertRole, requireUser } from "@/server/security/auth";
@@ -13,10 +14,7 @@ export async function GET(
   try {
     const user = await requireUser();
     const { id } = await context.params;
-    const clientId = Number.parseInt(id, 10);
-    if (Number.isNaN(clientId)) {
-      return NextResponse.json({ error: "Invalid brand ID" }, { status: 400 });
-    }
+    const clientId = parsePositiveIntId(id, "brand ID");
 
     const db = getDb();
     const [client] = await db
@@ -104,10 +102,7 @@ export async function PATCH(
     const user = await requireUser();
     assertRole(user, ["admin", "developer"]);
     const { id } = await context.params;
-    const clientId = Number.parseInt(id, 10);
-    if (Number.isNaN(clientId)) {
-      return NextResponse.json({ error: "Invalid brand ID" }, { status: 400 });
-    }
+    const clientId = parsePositiveIntId(id, "brand ID");
 
     const db = getDb();
     const [client] = await db
@@ -121,13 +116,7 @@ export async function PATCH(
     }
     assertClientAccess(user, client);
 
-    const body = (await req.json()) as {
-      trustpilotDomain?: string;
-      trustpilotUrl?: string;
-      trustpilotBusinessUnitId?: string;
-      trustpilotEnabled?: boolean;
-      socialScrapeEnabled?: boolean;
-    };
+    const body = await parseJsonBody(req, patchBrandBodySchema);
 
     const updates: Partial<typeof schema.clients.$inferInsert> = {
       updatedAt: new Date(),
