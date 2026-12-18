@@ -8,6 +8,7 @@ import {
   validatePublicDestination,
   type SafeFetchResult,
 } from "@/server/security/ssrf";
+import { resolvePythonTrustpilotRuntime } from "@/server/brands/trustpilotPython";
 
 export type DeepScrapeMode = "http" | "auto" | "browser";
 
@@ -66,10 +67,15 @@ export function findLocalBrowserExecutable(): {
 
 export function getScraperEngineInfo() {
   const browser = findLocalBrowserExecutable();
+  const pyTrustpilot = resolvePythonTrustpilotRuntime();
   return {
     domParser: "cheerio",
     xmlParser: "fast-xml-parser",
     multiPageCrawler: true,
+    pythonTrustpilot: {
+      library: "trustpilot-scraper",
+      available: pyTrustpilot.available,
+    },
     headlessBrowser: {
       library: "playwright-core",
       available: browser.available,
@@ -79,17 +85,18 @@ export function getScraperEngineInfo() {
 }
 
 export function detectAntiBotChallenge(status: number, html: string): boolean {
+  const head = html.slice(0, 24000);
   if (status === 403 || status === 429 || status === 503) {
     if (
-      /<title>\s*just a moment\.\.\.\s*<\/title>|cf-browser-verification|__cf_chl_opt|cdn-cgi\/challenge-platform|captcha|hcaptcha|recaptcha|turnstile|verify you are human/i.test(
-        html.slice(0, 20000)
+      /<title>\s*just a moment\.\.\.\s*<\/title>|cf-browser-verification|__cf_chl_opt|cdn-cgi\/challenge-platform|verifying connection|awswaf\.com|challenge\.js|awswafintegration|captcha|hcaptcha|recaptcha|turnstile|verify you are human/i.test(
+        head
       )
     ) {
       return true;
     }
   }
-  return /<title>\s*just a moment\.\.\.\s*<\/title>|cf-browser-verification|__cf_chl_opt|verify you are human/i.test(
-    html.slice(0, 12000)
+  return /<title>\s*just a moment\.\.\.\s*<\/title>|cf-browser-verification|__cf_chl_opt|verifying connection|awswaf\.com|awswafintegration|verify you are human/i.test(
+    head.slice(0, 16000)
   );
 }
 

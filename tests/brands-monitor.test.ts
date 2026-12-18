@@ -10,14 +10,21 @@ import {
 } from "@/server/brands/socialScraper";
 import {
   importTrustpilotSnapshotForBrand,
+  normalizeTrustpilotTarget,
+  parseTrustpilotImportPayload,
   parseTrustpilotPageHtml,
   runTrustpilotCheckForBrand,
   type TrustpilotFetchFn,
 } from "@/server/brands/trustpilot";
 import {
+  detectAntiBotChallenge,
   discoverInternalPages,
   looksLikeJsRenderedShell,
 } from "@/server/brands/scraperEngine";
+import {
+  parseTrustpilotHtmlWithPython,
+  resolvePythonTrustpilotRuntime,
+} from "@/server/brands/trustpilotPython";
 
 function mockRes(url: string, bodyText: string, status = 200): SafeFetchResult {
   return {
@@ -663,5 +670,100 @@ describe("Brand Social Scraper & Daily Trustpilot Diff Engine", () => {
     expect(colabRes.scrapeStatus).toBe("ok");
     expect(colabRes.scrapedReviewCount).toBe(2);
     expect(colabRes.addedCount).toBe(2);
+  });
+
+  it("detects AWS WAF challenges (even on HTTP 200), enforces strict Trustpilot hosts, and parses trustpilot-scraper JSONL", () => {
+    const awsWafHtml =
+      '<html><head><title>Verifying Connection</title><script src="https://abc.awswaf.com/challenge.js"></script></head><body></body></html>';
+    expect(detectAntiBotChallenge(200, awsWafHtml)).toBe(true);
+    expect(detectAntiBotChallenge(403, awsWafHtml)).toBe(true);
+
+    expect(
+      normalizeTrustpilotTarget({ trustpilotUrl: "https://uk.trustpilot.com/review/example.co.uk" })
+    ).toEqual({
+      domain: "example.co.uk",
+      url: "https://uk.trustpilot.com/review/example.co.uk",
+    });
+    expect(
+      normalizeTrustpilotTarget({ trustpilotUrl: "https://nottrustpilot.com/review/evil.com" })
+    ).toBeNull();
+    expect(
+      normalizeTrustpilotTarget({ trustpilotUrl: "https://trustpilot.com.evil.io/review/x.com" })
+    ).toBeNull();
+    expect(
+      normalizeTrustpilotTarget({ trustpilotUrl: "ftp://www.trustpilot.com/review/x.com" })
+    ).toBeNull();
+    expect(
+      normalizeTrustpilotTarget({ trustpilotUrl: "https://user@evil.com/review/trustpilot.com" })
+    ).toBeNull();
+
+    const jsonl = [
+      JSON.stringify({
+        ReviewId: "tp-ext-1",
+        Date: "2026-10-28",
+        Author: "Sample Reviewer 1",
+        Heading: "Fast shipping",
+        Body: "Parcel arrived a day early.",
+        Rating: 5,
+        Reply: "Thanks!",
+      }),
+      JSON.stringify({
+        ReviewId: "tp-ext-2",
+        Date: "2026-10-29",
+        Author: "Sample Reviewer 2",
+        Heading: "Okay overall",
+        Body: "Support took a day to reply.",
+        Rating: 3,
+      }),
+    ].join("\n");
+
+    const parsed = parseTrustpilotImportPayload({ format: "auto", textContent: jsonl });
+    expect(parsed.reviews.length).toBe(2);
+    expect(parsed.reviews[0]).toMatchObject({
+      externalReviewId: "tp-ext-1",
+      authorName: "Sample Reviewer 1",
+      title: "Fast shipping",
+      body: "Parcel arrived a day early.",
+      rating: 5,
+      replyText: "Thanks!",
+    });
+  });
+
+  it("executes the installed Python trustpilot-scraper library bridge for __NEXT_DATA__ and AWS WAF detection", async () => {
+    const runtime = resolvePythonTrustpilotRuntime();
+    if (!runtime.available) {
+      return;
+    }
+
+    const sampleHtml = buildTrustpilotNextDataHtml({
+      score: 4.8,
+      totalReviews: 1,
+      reviews: [
+        {
+          id: "py-bridge-1",
+          author: "Ali Raza",
+          rating: 5,
+          title: "Great editorial team",
+          text: "Delivered ahead of deadline.",
+          publishedDate: "2026-12-15T10:00:00Z",
+        },
+      ],
+    });
+
+    const parsed = await parseTrustpilotHtmlWithPython(sampleHtml);
+    expect(parsed).not.toBeNull();
+    expect(parsed!.ok).toBe(true);
+    expect(parsed!.library).toBe("trustpilot-scraper");
+    expect(parsed!.trustScore).toBe("4.8");
+    expect(parsed!.reviews?.length).toBe(1);
+    expect(parsed!.reviews?.[0]?.ReviewId).toBe("py-bridge-1");
+    expect(parsed!.reviews?.[0]?.Author).toBe("Ali Raza");
+
+    const challengeHtml =
+      '<html><head><title>Verifying Connection</title><script src="https://edge.awswaf.com/challenge.js"></script></head></html>';
+    const blocked = await parseTrustpilotHtmlWithPython(challengeHtml);
+    expect(blocked).not.toBeNull();
+    expect(blocked!.ok).toBe(false);
+    expect(blocked!.status).toBe("blocked");
   });
 });

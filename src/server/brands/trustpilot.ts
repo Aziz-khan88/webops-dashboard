@@ -12,6 +12,7 @@ import {
   type DeepFetchOverrideFn,
   type DeepScrapeMode,
 } from "@/server/brands/scraperEngine";
+import { runPythonTrustpilotScrape } from "@/server/brands/trustpilotPython";
 
 export interface ParsedTrustpilotReview {
   externalReviewId: string;
@@ -54,6 +55,10 @@ export interface TrustpilotRunResult {
 
 export type TrustpilotFetchFn = DeepFetchOverrideFn;
 
+// Matches real Trustpilot hosts only (trustpilot.com, uk.trustpilot.com, trustpilot.co.uk)
+// and rejects look-alikes such as nottrustpilot.com or trustpilot.example.org.
+const TRUSTPILOT_HOST_RE = /^(?:[a-z0-9-]+\.)*trustpilot(?:\.[a-z]{2,3}){1,2}$/i;
+
 export function normalizeTrustpilotTarget(input: {
   trustpilotUrl?: string;
   trustpilotDomain?: string;
@@ -61,16 +66,27 @@ export function normalizeTrustpilotTarget(input: {
 }): { domain: string; url: string } | null {
   const rawUrl = (input.trustpilotUrl ?? "").trim();
   if (rawUrl) {
-    const match = rawUrl.match(/trustpilot\.com\/review\/([^/?#]+)/i);
-    if (match?.[1]) {
-      const domain = match[1].toLowerCase().replace(/^www\./, "");
-      return { domain, url: `https://www.trustpilot.com/review/${domain}` };
-    }
     try {
-      const parsed = new URL(rawUrl.startsWith("http") ? rawUrl : `https://${rawUrl}`);
-      const host = parsed.hostname.toLowerCase().replace(/^www\./, "");
-      if (host && !host.includes("trustpilot.com")) {
-        return { domain: host, url: `https://www.trustpilot.com/review/${host}` };
+      const hasScheme = /^[a-z][a-z0-9+.-]*:\/\//i.test(rawUrl);
+      const parsed = new URL(hasScheme ? rawUrl : `https://${rawUrl}`);
+      if (
+        (parsed.protocol === "http:" || parsed.protocol === "https:") &&
+        !parsed.username &&
+        !parsed.password
+      ) {
+        const host = parsed.hostname.toLowerCase();
+        if (TRUSTPILOT_HOST_RE.test(host)) {
+          const match = parsed.pathname.match(/^\/review\/([^/?#]+)/i);
+          if (match?.[1]) {
+            const domain = match[1].toLowerCase().replace(/^www\./, "");
+            return { domain, url: `https://${host}/review/${domain}` };
+          }
+        } else {
+          const cleanHost = host.replace(/^www\./, "");
+          if (cleanHost && cleanHost.includes(".") && !cleanHost.includes("trustpilot")) {
+            return { domain: cleanHost, url: `https://www.trustpilot.com/review/${cleanHost}` };
+          }
+        }
       }
     } catch {
       // fall through
@@ -417,21 +433,23 @@ export function parseTrustpilotPageHtml(html: string): ParsedTrustpilotPage | nu
  */
 function normalizeFlexibleReviewObject(raw: Record<string, unknown>): ParsedTrustpilotReview | null {
   const consumer = raw.consumer as { displayName?: string } | undefined;
-  const authorObj = raw.author as { name?: string } | string | undefined;
+  const authorObj = (raw.author ?? raw.Author) as { name?: string } | string | undefined;
   const authorName = String(
     raw.authorName ??
       raw.author_name ??
       consumer?.displayName ??
       (typeof authorObj === "string" ? authorObj : authorObj?.name) ??
       raw.consumerName ??
+      raw.Username ??
+      raw.username ??
       raw.name ??
       "Anonymous"
   ).trim();
 
-  const title = String(raw.title ?? raw.headline ?? "").trim();
-  const body = String(raw.body ?? raw.text ?? raw.content ?? raw.reviewBody ?? "").trim();
+  const title = String(raw.title ?? raw.Title ?? raw.headline ?? raw.Heading ?? raw.heading ?? "").trim();
+  const body = String(raw.body ?? raw.Body ?? raw.text ?? raw.Text ?? raw.content ?? raw.reviewBody ?? "").trim();
 
-  const rawRating = Number(raw.rating ?? raw.stars ?? raw.score ?? 5);
+  const rawRating = Number(raw.rating ?? raw.Rating ?? raw.stars ?? raw.score ?? 5);
   const rating = Math.min(5, Math.max(1, Number.isNaN(rawRating) ? 5 : Math.round(rawRating)));
 
   const dates = raw.dates as { publishedDate?: string; experiencedDate?: string } | undefined;
@@ -442,12 +460,14 @@ function normalizeFlexibleReviewObject(raw: Record<string, unknown>): ParsedTrus
       raw.created_at ??
       raw.datePublished ??
       raw.date ??
+      raw.Date ??
+      raw.ExperienceDate ??
       dates?.publishedDate ??
       dates?.experiencedDate
   );
 
   const companyReply = raw.companyReply as { text?: string; message?: string } | undefined;
-  const replyObj = raw.reply as { message?: string; text?: string } | string | undefined;
+  const replyObj = (raw.reply ?? raw.Reply) as { message?: string; text?: string } | string | undefined;
   const replyText = String(
     raw.replyText ??
       raw.reply_text ??
@@ -457,7 +477,9 @@ function normalizeFlexibleReviewObject(raw: Record<string, unknown>): ParsedTrus
       ""
   ).trim();
 
-  const explicitId = String(raw.externalReviewId ?? raw.external_review_id ?? raw.id ?? "").trim();
+  const explicitId = String(
+    raw.externalReviewId ?? raw.external_review_id ?? raw.ReviewId ?? raw.reviewId ?? raw.id ?? ""
+  ).trim();
   if (!explicitId && !title && !body) return null;
 
   const externalReviewId =
@@ -531,9 +553,23 @@ export function parseTrustpilotImportPayload(input: {
     return parsedHtml;
   }
 
-  // 2. JSON (array of reviews, Trustpilot API response, or { reviews: [...] })
+  // 2. JSON or JSONL (array of reviews, newline-delimited JSON, Trustpilot API response, or { reviews: [...] })
   if (fmt === "json" || (fmt === "auto" && (rawText.startsWith("{") || rawText.startsWith("[")))) {
-    const data = JSON.parse(rawText) as unknown;
+    let data: unknown;
+    try {
+      data = JSON.parse(rawText) as unknown;
+    } catch {
+      // Support JSONL (one JSON review object per line, e.g. trustpilot-scraper -o reviews.jsonl)
+      const lines = rawText
+        .split(/\r?\n/)
+        .map((line) => line.trim())
+        .filter(Boolean);
+      const parsedLines: unknown[] = [];
+      for (const line of lines) {
+        parsedLines.push(JSON.parse(line));
+      }
+      data = parsedLines;
+    }
     const arr = Array.isArray(data)
       ? data
       : Array.isArray((data as Record<string, unknown>)?.reviews)
@@ -603,7 +639,7 @@ export function parseTrustpilotImportPayload(input: {
         /^(username|user_?name|author|author_?name|consumer|consumer_?name|reviewer|customer|name)$/i
       ),
       rating: pick(/^(rating|stars|star_?rating|score)$/i) || "5",
-      title: pick(/^(title|review_?title|headline|subject)$/i),
+      title: pick(/^(title|review_?title|headline|heading|subject)$/i),
       body: pick(/^(body|text|content|review_?text|review_?content|review_?body|comment|message)$/i),
       publishedAt: pick(/^(published|published_?at|created|created_?at|date|review_?date)$/i),
       replyText: pick(/^(reply|reply_?text|company_?reply|business_?reply|response)$/i),
@@ -1327,7 +1363,124 @@ export async function runTrustpilotCheckForBrand(
     });
   }
 
-  // Public web path (fallback when no Official API key is configured)
+  // Primary Public Web Path: Python `trustpilot-scraper` library (requests + BeautifulSoup __NEXT_DATA__)
+  if (!options?.fetchFn) {
+    try {
+      const pyRes = await runPythonTrustpilotScrape({
+        targetUrl: target.url,
+        maxPages,
+        delaySeconds: 1.5,
+        timeoutSeconds: 20,
+      });
+
+      if (pyRes) {
+        if (pyRes.status === "ok") {
+          const pyReviews = (pyRes.reviews ?? [])
+            .map((item) => normalizeFlexibleReviewObject(item))
+            .filter((r): r is ParsedTrustpilotReview => Boolean(r));
+          const avgScore =
+            pyReviews.length > 0
+              ? (pyReviews.reduce((acc, r) => acc + r.rating, 0) / pyReviews.length).toFixed(1)
+              : "";
+          return applyTrustpilotSnapshotDiff({
+            client,
+            trustpilotUrl: target.url,
+            trustpilotDomain: target.domain,
+            trustScore: pyRes.trustScore || avgScore,
+            totalReviews: pyRes.totalReviews ?? pyReviews.length,
+            starsDistribution:
+              pyRes.starsDistribution && Object.keys(pyRes.starsDistribution).length > 0
+                ? pyRes.starsDistribution
+                : buildStarsDistribution(pyReviews),
+            reviews: pyReviews,
+            pagesScraped: pyRes.pagesScraped ?? 1,
+            totalPagesReported: pyRes.totalPages ?? (pyRes.pagesScraped ?? 1),
+            partialScrape: false,
+            usedBrowser: false,
+            source: "public_web",
+            actorLabel: options?.actorLabel ?? "Trustpilot Python Scraper (trustpilot-scraper)",
+            now,
+          });
+        }
+
+        if (pyRes.status === "not_found") {
+          const [run] = await db
+            .insert(schema.brandTrustpilotRuns)
+            .values({
+              clientId,
+              checkedAt: now,
+              trustpilotUrl: target.url,
+              scrapeStatus: "not_found",
+              errorMessage: `No Trustpilot profile found for ${target.domain} via trustpilot-scraper (HTTP 404).`,
+            })
+            .returning();
+          await db
+            .update(schema.clients)
+            .set({ lastTrustpilotCheckedAt: now, updatedAt: now })
+            .where(eq(schema.clients.id, clientId));
+
+          return {
+            runId: run.id,
+            clientId,
+            scrapeStatus: "not_found",
+            source: "public_web",
+            trustScore: "",
+            totalReviews: null,
+            scrapedReviewCount: 0,
+            pagesScraped: 0,
+            usedBrowser: false,
+            isBaseline: false,
+            addedCount: 0,
+            removedCount: 0,
+            addedReviewIds: [],
+            removedReviewIds: [],
+            errorMessage: run.errorMessage,
+          };
+        }
+
+        if (pyRes.status === "blocked") {
+          const retryNote = pyRes.retryAfter ? ` (Retry-After: ${pyRes.retryAfter}s)` : "";
+          const httpStatus = pyRes.httpStatus ?? 403;
+          const [run] = await db
+            .insert(schema.brandTrustpilotRuns)
+            .values({
+              clientId,
+              checkedAt: now,
+              trustpilotUrl: target.url,
+              scrapeStatus: "blocked",
+              errorMessage: `trustpilot-scraper (Python BeautifulSoup) received HTTP ${httpStatus} WAF/anti-bot block${retryNote}; baseline preserved. Save the page HTML from your browser and use "Import Snapshot", or configure TRUSTPILOT_API_KEY in Settings.`,
+            })
+            .returning();
+          await db
+            .update(schema.clients)
+            .set({ lastTrustpilotCheckedAt: now, updatedAt: now })
+            .where(eq(schema.clients.id, clientId));
+
+          return {
+            runId: run.id,
+            clientId,
+            scrapeStatus: "blocked",
+            source: "public_web",
+            trustScore: "",
+            totalReviews: null,
+            scrapedReviewCount: 0,
+            pagesScraped: 0,
+            usedBrowser: false,
+            isBaseline: false,
+            addedCount: 0,
+            removedCount: 0,
+            addedReviewIds: [],
+            removedReviewIds: [],
+            errorMessage: run.errorMessage,
+          };
+        }
+      }
+    } catch {
+      // Fall back cleanly to Node Cheerio/Playwright engine if Python runtime is unavailable
+    }
+  }
+
+  // Fallback Public Web Path: Node Cheerio + Playwright engine
   const headers = {
     "user-agent":
       "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36",
@@ -1342,6 +1495,7 @@ export async function runTrustpilotCheckForBrand(
   let partialScrape = false;
   let usedBrowser = false;
   const reviews: ParsedTrustpilotReview[] = [];
+  const seenReviewIds = new Set<string>();
 
   for (let page = 1; page <= maxPages; page++) {
     const pageUrl = `${target.url}?sort=recency${page > 1 ? `&page=${page}` : ""}`;
@@ -1406,6 +1560,9 @@ export async function runTrustpilotCheckForBrand(
         res.status === 429 ||
         res.status === 503
       ) {
+        const retryAfterRaw = res.headers?.["retry-after"];
+        const retryAfterSec = retryAfterRaw && !Number.isNaN(Number(retryAfterRaw)) ? Number(retryAfterRaw) : null;
+        const retryNote = retryAfterSec ? ` (Retry-After: ${retryAfterSec}s)` : "";
         if (page === 1) {
           const [run] = await db
             .insert(schema.brandTrustpilotRuns)
@@ -1414,7 +1571,7 @@ export async function runTrustpilotCheckForBrand(
               checkedAt: now,
               trustpilotUrl: target.url,
               scrapeStatus: "blocked",
-              errorMessage: `Trustpilot returned HTTP ${res.status} anti-bot challenge; baseline preserved. Add your Official Trustpilot API Key in Settings or use "Import Snapshot (CSV/JSON/HTML)" here.`,
+              errorMessage: `Trustpilot returned HTTP ${res.status} WAF/anti-bot verification challenge${retryNote}; baseline preserved. Add your Official Trustpilot API Key in Settings or use "Import Snapshot (HTML/CSV/JSON/JSONL)" here.`,
             })
             .returning();
           await db
@@ -1493,11 +1650,16 @@ export async function runTrustpilotCheckForBrand(
       }
 
       if (parsed.reviews.length === 0) break;
-      reviews.push(...parsed.reviews);
+      for (const rev of parsed.reviews) {
+        if (!seenReviewIds.has(rev.externalReviewId)) {
+          seenReviewIds.add(rev.externalReviewId);
+          reviews.push(rev);
+        }
+      }
 
       if (page >= totalPagesReported) break;
       if (!options?.fetchFn) {
-        await new Promise((r) => setTimeout(r, 250));
+        await new Promise((r) => setTimeout(r, 1500));
       }
     } catch (err) {
       const msg = err instanceof Error ? err.message : "Trustpilot fetch error";

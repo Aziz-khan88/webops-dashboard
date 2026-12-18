@@ -37,6 +37,11 @@ yarn-error.log*
 # local embedded pgdata
 /.data/
 
+# python virtualenv & bytecode
+/.venv/
+__pycache__/
+*.py[cod]
+
 # vercel
 .vercel
 

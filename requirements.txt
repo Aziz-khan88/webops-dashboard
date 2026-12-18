@@ -1,0 +1,2 @@
+# Python scraping library for Trustpilot __NEXT_DATA__ extraction (MIT, requests + beautifulsoup4)
+trustpilot-scraper>=1.1.0
