@@ -20,6 +20,8 @@ import {
 import { GET as healthGet } from "@/app/api/health/route";
 import { GET as sampleCsvGet } from "@/app/api/imports/sample/route";
 import { getBrandMonitorOverview } from "@/server/brands/trustpilot";
+import { getServerEnv } from "@/server/config/env";
+import { createLogger, safeLogPayload } from "@/server/logging/logger";
 import { getDb, schema } from "@/server/db";
 
 describe("Security, Validation & Production Hardening", () => {
@@ -127,5 +129,46 @@ describe("Security, Validation & Production Hardening", () => {
     const overview = await getBrandMonitorOverview([c1.id]);
     expect(overview.socialByClient.get(c1.id)?.length).toBe(1);
     expect(overview.socialByClient.get(c2.id)).toBeUndefined();
+  });
+
+  it("redacts sensitive credentials in Pino structured logging payloads", () => {
+    const logger = createLogger("test-module");
+    expect(typeof logger.info).toBe("function");
+    expect(typeof logger.error).toBe("function");
+
+    const sanitized = safeLogPayload({
+      user: "ali@opspulse.internal",
+      password: "SuperSecretPassword123!",
+      apiKey: "tp_live_secret_999",
+      nested: {
+        token: "ghp_secretTokenValue",
+        note: "Authorization: Bearer abc.def.ghi and apikey=mysecret123",
+      },
+    });
+
+    expect(sanitized.user).toBe("ali@opspulse.internal");
+    expect(sanitized.password).toBe("[REDACTED]");
+    expect(sanitized.apiKey).toBe("[REDACTED]");
+    expect(sanitized.nested.token).toBe("[REDACTED]");
+    expect(sanitized.nested.note).not.toContain("abc.def.ghi");
+    expect(sanitized.nested.note).not.toContain("mysecret123");
+  });
+
+  it("validates and clamps typed server environment configuration via getServerEnv()", () => {
+    const prevMax = process.env.DB_POOL_MAX;
+    const prevWorker = process.env.EMBEDDED_WORKER;
+    try {
+      process.env.DB_POOL_MAX = "9999";
+      process.env.EMBEDDED_WORKER = "false";
+      const env = getServerEnv();
+      expect(env.DB_POOL_MAX).toBe(100);
+      expect(env.EMBEDDED_WORKER).toBe(false);
+      expect(env.DB_IDLE_TIMEOUT_MS).toBeGreaterThanOrEqual(1000);
+    } finally {
+      if (prevMax === undefined) delete process.env.DB_POOL_MAX;
+      else process.env.DB_POOL_MAX = prevMax;
+      if (prevWorker === undefined) delete process.env.EMBEDDED_WORKER;
+      else process.env.EMBEDDED_WORKER = prevWorker;
+    }
   });
 });

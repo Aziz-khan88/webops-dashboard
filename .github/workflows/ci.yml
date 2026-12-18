@@ -1,0 +1,67 @@
+name: OpsPulse CI
+
+on:
+  push:
+    branches: [master, main]
+  pull_request:
+    branches: [master, main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  quality:
+    name: Lint, Typecheck, Tests & Build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      NODE_ENV: test
+      LOG_LEVEL: silent
+      DISABLE_PLAYWRIGHT_SCRAPER: "true"
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+
+      - name: Setup Python 3.12 (for trustpilot-scraper bridge)
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install Node dependencies
+        run: npm ci
+
+      - name: Install Python dependencies into .venv
+        run: |
+          python -m venv .venv
+          .venv/bin/python -m pip install --upgrade pip
+          .venv/bin/python -m pip install -r requirements.txt
+
+      - name: Lint (ESLint)
+        run: npm run lint
+
+      - name: TypeScript typecheck
+        run: npm run typecheck
+
+      - name: Verify Markdown documentation links
+        run: npm run docs:check
+
+      - name: Run Vitest test suite
+        run: npm test
+
+      - name: Production build
+        env:
+          NODE_ENV: production
+          SESSION_SECRET: ci-build-placeholder-session-secret-32chars
+          WORKER_SECRET: ci-build-placeholder-worker-secret-32chars
+        run: npm run build

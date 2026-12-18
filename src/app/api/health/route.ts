@@ -1,8 +1,10 @@
 import { NextResponse } from "next/server";
 import { eq, sql } from "drizzle-orm";
 import { getDb, getDbDriver, schema } from "@/server/db";
+import { createLogger } from "@/server/logging/logger";
 
 export const dynamic = "force-dynamic";
+const log = createLogger("health");
 
 export async function GET() {
   const started = Date.now();
@@ -29,6 +31,7 @@ export async function GET() {
       { status: 200 }
     );
   } catch (err) {
+    log.error({ err }, "Health check failed");
     return NextResponse.json(
       {
         ok: false,

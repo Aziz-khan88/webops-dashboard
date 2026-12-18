@@ -63,9 +63,10 @@ flowchart TD
 - **Framework**: Next.js `16.5.1` (App Router, Turbopack, `src/proxy.ts` middleware, `src/instrumentation.ts`)
 - **UI**: React `19.3.1`, TypeScript `5`, Tailwind CSS `4`, `lucide-react`
 - **Database**: Drizzle ORM `0.45` over PostgreSQL (`pg`) or zero-config embedded `@electric-sql/pglite`
-- **Deep Scraping**: `cheerio`, `playwright-core`, `fast-xml-parser` (guarded by `src/server/security/ssrf.ts`)
-- **Spreadsheets & Validation**: `xlsx`, `zod`
-- **Testing**: Vitest (`npm.cmd test`)
+- **Deep Scraping**: `cheerio`, `playwright-core`, `fast-xml-parser` + optional Python `trustpilot-scraper` bridge ([trustpilot_py_scraper.py](../scripts/trustpilot_py_scraper.py)) guarded by `src/server/security/ssrf.ts`
+- **Observability & Validation**: `pino` structured JSON logging ([logger.ts](../src/server/logging/logger.ts)), `zod`, `xlsx`
+- **CI / Deployment**: GitHub Actions ([ci.yml](../.github/workflows/ci.yml)), multi-stage [Dockerfile](../Dockerfile), [docker-compose.yml](../docker-compose.yml), `/api/health`
+- **Testing**: Vitest (`npm.cmd test`), ESLint (`npm.cmd run lint`), TypeScript (`npm.cmd run typecheck`), doc-link check (`npm.cmd run docs:check`)
 
 ---
 

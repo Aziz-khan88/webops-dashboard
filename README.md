@@ -6,9 +6,11 @@ Internal developer operations dashboard for managing client & in-house websites,
 
 - **Framework**: Next.js 16 (App Router, TypeScript, Tailwind CSS)
 - **Database**: PostgreSQL via Drizzle ORM (`pg` for external `postgres://` or zero-install `@electric-sql/pglite` persisted to `.data/pgdata` by default)
-- **Deep Scraping**: `cheerio` + `playwright-core` (headless Chrome/Edge) + `fast-xml-parser` (brand social link crawling & daily Trustpilot review diffs)
+- **Deep Scraping**: `cheerio` + `playwright-core` (headless Chrome/Edge) + `fast-xml-parser` + optional Python `trustpilot-scraper` bridge (`requirements.txt`)
+- **Observability & Validation**: `pino` structured JSON logging with secret redaction + `zod` request validation
 - **Background Jobs & Scheduler**: PostgreSQL `background_jobs` + `scheduler_state` (`src/instrumentation.ts` embedded worker + standalone `scripts/worker.ts`)
-- **Testing**: Vitest (`tests/acceptance.test.ts`, `tests/brands-monitor.test.ts`)
+- **CI & Containers**: GitHub Actions (`.github/workflows/ci.yml`), multi-stage `Dockerfile`, `docker-compose.yml`, `/api/health`
+- **Testing**: Vitest (`tests/acceptance.test.ts`, `tests/brands-monitor.test.ts`, `tests/security-hardening.test.ts`)
 
 ## Documentation Map (AI & Developer Readable)
 
@@ -60,9 +62,20 @@ All codebase documentation lives in [`docs/`](./docs/INDEX.md) and cross-links e
 - `npm.cmd run db:seed` — Seed demo records (`--force` to reset & re-seed)
 - `npm.cmd run dev` — Start Next.js dev server at `http://localhost:3000`
 - `npm.cmd run worker` — Run persistent background worker
-- `npm.cmd test` — Run automated Vitest acceptance test suite
+- `npm.cmd test` — Run automated Vitest test suites (25 tests)
 - `npm.cmd run lint` — Run ESLint
+- `npm.cmd run typecheck` — Run strict TypeScript check (`tsc --noEmit`)
+- `npm.cmd run docs:check` — Verify all internal Markdown links across `docs/`
 - `npm.cmd run build` — Run production TypeScript + Next.js build
+
+## Docker Production Quick Start
+
+```bash
+cp .env.example .env
+# Set strong SESSION_SECRET, WORKER_SECRET, and POSTGRES_PASSWORD in .env
+docker compose up -d --build
+# Health probe: curl http://localhost:3000/api/health
+```
 
 ## Setup & Verification Checklist
 

@@ -4,7 +4,11 @@ import { PGlite } from "@electric-sql/pglite";
 import { drizzle as drizzlePglite, type PgliteDatabase } from "drizzle-orm/pglite";
 import { drizzle as drizzlePg, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
+import { getServerEnv } from "@/server/config/env";
+import { createLogger } from "@/server/logging/logger";
 import * as schema from "./schema";
+
+const log = createLogger("db");
 
 export type AppDatabase =
   | PgliteDatabase<typeof schema>
@@ -43,7 +47,21 @@ export function getDb(): AppDatabase {
   const dbUrl = process.env.DATABASE_URL?.trim();
 
   if (isPostgresUrl(dbUrl)) {
-    const pool = g.__opsPulsePgPool ?? new Pool({ connectionString: dbUrl });
+    const env = getServerEnv();
+    const pool =
+      g.__opsPulsePgPool ??
+      new Pool({
+        connectionString: dbUrl,
+        max: env.DB_POOL_MAX,
+        idleTimeoutMillis: env.DB_IDLE_TIMEOUT_MS,
+        connectionTimeoutMillis: env.DB_CONNECT_TIMEOUT_MS,
+        allowExitOnIdle: env.NODE_ENV === "test",
+      });
+    if (!g.__opsPulsePgPool) {
+      pool.on("error", (err) => {
+        log.error({ err }, "Unexpected idle PostgreSQL pool error");
+      });
+    }
     g.__opsPulsePgPool = pool;
     const db = drizzlePg(pool, { schema });
     g.__opsPulseDb = db;
@@ -84,6 +102,30 @@ export async function execRawSql(sql: string): Promise<void> {
 export function getDbDriver(): "pglite" | "postgres" {
   getDb();
   return g.__opsPulseDbDriver ?? "pglite";
+}
+
+/**
+ * Gracefully drains PostgreSQL pool or closes embedded PGlite during container shutdown.
+ */
+export async function closeDb(): Promise<void> {
+  if (g.__opsPulsePgPool) {
+    try {
+      await g.__opsPulsePgPool.end();
+    } catch (err) {
+      log.warn({ err }, "Error closing PostgreSQL pool");
+    }
+    g.__opsPulsePgPool = undefined;
+  }
+  if (g.__opsPulsePglite) {
+    try {
+      await g.__opsPulsePglite.close();
+    } catch (err) {
+      log.warn({ err }, "Error closing PGlite instance");
+    }
+    g.__opsPulsePglite = undefined;
+  }
+  g.__opsPulseDb = undefined;
+  g.__opsPulseRawExec = undefined;
 }
 
 /**

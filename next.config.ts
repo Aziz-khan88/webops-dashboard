@@ -1,9 +1,11 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
+  output: process.env.NEXT_STANDALONE === "true" ? "standalone" : undefined,
   serverExternalPackages: [
     "@electric-sql/pglite",
     "pg",
+    "pino",
     "xlsx",
     "cheerio",
     "fast-xml-parser",

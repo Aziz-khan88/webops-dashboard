@@ -1,0 +1,15 @@
+.git
+.gitignore
+.github
+.next
+.data
+.venv
+node_modules
+coverage
+*.log
+.env
+.env.local
+.env.*.local
+__pycache__
+*.py[cod]
+*.tsbuildinfo

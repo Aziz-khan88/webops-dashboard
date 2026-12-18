@@ -47,7 +47,14 @@ Powered by three modern libraries (configured as `serverExternalPackages` in [ne
 
 ---
 
-## 3. Daily Trustpilot Review Diff Engine ([src/server/brands/trustpilot.ts](../src/server/brands/trustpilot.ts))
+## 3. Daily Trustpilot Review Diff Engine ([src/server/brands/trustpilot/](../src/server/brands/trustpilot/index.ts))
+
+The Trustpilot engine is organized as a modular domain package (with [src/server/brands/trustpilot.ts](../src/server/brands/trustpilot.ts) preserved as a compatibility barrel):
+- [types.ts](../src/server/brands/trustpilot/types.ts) — shared review, page, and run-result TypeScript interfaces.
+- [parser.ts](../src/server/brands/trustpilot/parser.ts) — strict Trustpilot host validator, 3-tier HTML extractor (`__NEXT_DATA__` → JSON-LD → Cheerio DOM), and CSV/XLSX/JSON/JSONL/HTML snapshot parser.
+- [diffEngine.ts](../src/server/brands/trustpilot/diffEngine.ts) — daily `added` / `removed` / `reappeared` database diffing, baseline protection, and critical/warning notifications.
+- [officialApi.ts](../src/server/brands/trustpilot/officialApi.ts) — sanctioned Official Trustpilot Business API v1 client (`TRUSTPILOT_API_KEY`).
+- [runner.ts](../src/server/brands/trustpilot/runner.ts) — orchestrator (Official API → Python `trustpilot-scraper` bridge → Node/Cheerio/Playwright) and SQL `inArray()` brand overview loader.
 
 ```mermaid
 flowchart TD
